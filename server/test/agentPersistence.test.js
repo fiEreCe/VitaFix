@@ -90,7 +90,11 @@ function harness(overrides = {}, orchestratorOptions = {}) {
     },
     parseResume: async () => {
       calls.parseResume += 1;
-      return { facts: [{ id: 'fact-1', sourceText: 'Interviewed users', confirmation: 'confirmed' }] };
+      return {
+        facts: [{ id: 'fact-1', sourceText: 'Interviewed users', confirmation: 'confirmed' }],
+        parsed: { experience: [{ company: 'Example', description: 'Interviewed users' }] },
+        parserVersion: 'resume-basic-v1',
+      };
     },
     matchEvidence: async () => {
       calls.matchEvidence += 1;
@@ -448,7 +452,7 @@ test('parse failure is persisted and retry resumes from parsing_failed', async (
 
 test('match failure is persisted and retry preserves inputs while completing', async () => {
   let attempts = 0;
-  const { app } = harness({
+  const { app, calls } = harness({
     matchEvidence: async () => {
       attempts += 1;
       if (attempts === 1) throw new Error('match unavailable');
@@ -473,6 +477,9 @@ test('match failure is persisted and retry preserves inputs while completing', a
   const ready = await app.startAnalysis(created.id, 'user-1');
   assert.equal(ready.state, 'evidence_ready');
   assert.equal(ready.tasks.length, 1);
+  // 重试复用已生成的事实与冻结快照，不再重复调用简历解析。
+  assert.equal(calls.parseResume, 1);
+  assert.equal(ready.inputSnapshot.parserVersion, 'resume-basic-v1');
   assert.deepEqual(ready.transitions.slice(3).map(({ from, to }) => ({ from, to })), [
     { from: 'matching_failed', to: 'parsing' },
     { from: 'parsing', to: 'matching' },

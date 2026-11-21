@@ -111,6 +111,99 @@ test('resume parsing without supplements keeps the original fact flow', async (t
   assert.deepEqual(withoutSupplement.facts.map((fact) => fact.id), ['fact-1']);
 });
 
+test('each parsed bullet becomes one pending fact with company context', async (t) => {
+  const originalParse = resumeParser.parse;
+  resumeParser.parse = async () => ({
+    personalInfo: {},
+    education: [],
+    summary: '认真负责，善于沟通。',
+    certifications: [],
+    skills: [],
+    otherSections: [{ title: '校园经历', content: '组织校园活动' }],
+    projects: [{
+      name: '项目A',
+      role: '成员',
+      description: '旧项目描述不应重复计数',
+      bullets: [
+        { id: 'proj-1-b1', text: '负责问卷设计' },
+        { id: 'proj-1-b2', text: '整理访谈记录' },
+      ],
+    }],
+    experience: [{
+      company: '公司A',
+      position: '实习生',
+      description: '旧经历描述不应重复计数',
+      bullets: [
+        { id: 'exp-1-b1', text: '参与用户访谈' },
+        { id: 'exp-1-b2', text: '维护需求文档' },
+      ],
+    }],
+  });
+  t.after(() => { resumeParser.parse = originalParse; });
+
+  const service = new AgentToolService();
+  const { facts } = await service.parseResume('简历', []);
+
+  assert.deepEqual(facts.map((fact) => fact.id), ['fact-1', 'fact-2', 'fact-3', 'fact-4']);
+  assert.deepEqual(facts.map((fact) => fact.sourceText), [
+    '负责问卷设计', '整理访谈记录', '参与用户访谈', '维护需求文档',
+  ]);
+  assert.equal(facts[0].context, '项目A');
+  assert.equal(facts[0].contribution, '成员');
+  assert.equal(facts[2].context, '公司A');
+  assert.equal(facts[2].contribution, '实习生');
+  facts.forEach((fact) => {
+    assert.equal(fact.confirmation, 'pending_confirmation');
+    assert.equal(fact.confirmationSource, 'auto');
+    assert.equal(fact.source, 'resume');
+  });
+  assert.ok(!facts.some((fact) => /认真负责|旧项目描述|旧经历描述|组织校园活动/.test(fact.sourceText)));
+});
+
+test('only summary or other sections produces a clear error instead of a fake full-text fact', async (t) => {
+  const originalParse = resumeParser.parse;
+  resumeParser.parse = async () => ({
+    personalInfo: { name: '张三' },
+    education: [],
+    summary: '认真负责，善于沟通。',
+    experience: [],
+    projects: [],
+    skills: [],
+    certifications: [],
+    otherSections: [{ title: '校园经历', content: '组织校园活动' }],
+  });
+  t.after(() => { resumeParser.parse = originalParse; });
+
+  const service = new AgentToolService();
+  await assert.rejects(
+    () => service.parseResume('张三\n个人评价\n认真负责，善于沟通。', []),
+    (error) => error.code === 'AGENT_RESUME_FACTS_EMPTY' && error.status === 400,
+  );
+});
+
+test('supplement facts still enter analysis when the resume has no work experience', async () => {
+  const service = new AgentToolService();
+  const { facts } = service.factsFromParsed({
+    personalInfo: { name: '张三' },
+    education: [],
+    summary: '认真负责',
+    experience: [],
+    projects: [],
+    skills: [],
+    certifications: [],
+    otherSections: [],
+  }, [{
+    type: '实习',
+    title: '数据分析实习',
+    period: '2024.06-2024.09',
+    description: '使用SQL分析用户行为',
+  }], { resumeText: '张三\n个人评价\n认真负责' });
+
+  assert.equal(facts.length, 1);
+  assert.equal(facts[0].source, 'supplement');
+  assert.match(facts[0].sourceText, /数据分析实习/);
+});
+
 test('answer assessment uses enough tokens and rejects truncated output', async () => {
   let capturedOptions = null;
   const service = new AgentToolService({

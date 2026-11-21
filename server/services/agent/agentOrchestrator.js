@@ -33,13 +33,28 @@ class AgentOrchestrator {
     this.scheduler = options.scheduler || DEFAULT_SCHEDULER;
   }
 
-  async createSession({ userId, jdText, resumeText, supplements = [], jdId = null, resumeId = null }) {
+  async createSession({
+    userId,
+    jdText,
+    resumeText,
+    supplements = [],
+    jdId = null,
+    resumeId = null,
+    resumeParsed = null,
+    parserVersion = '',
+  }) {
+    // 冻结解析结果，之后重新上传或修改 Resume 不改变已创建会话的输入。
+    const frozenParsed = resumeParsed && typeof resumeParsed === 'object'
+      ? JSON.parse(JSON.stringify(resumeParsed))
+      : null;
     const session = {
       id: crypto.randomUUID(), userId, jdId, resumeId,
       state: 'draft', currentStep: 'input_confirmation',
       inputSnapshot: {
         jdText,
         resumeText,
+        resumeParsed: frozenParsed,
+        parserVersion: parserVersion || '',
         // 创建时冻结本次使用的补充经历；之后修改 Supplement 不会改变本会话。
         supplements: normalizeSupplementItems(supplements),
         frozenAt: new Date().toISOString(),
@@ -71,22 +86,45 @@ class AgentOrchestrator {
     const heartbeat = this._startAnalysisHeartbeat(id, userId, claimToken);
     try {
       await heartbeat.assertOwned();
+      session.inputSnapshot = session.inputSnapshot || {};
+      const snapshot = session.inputSnapshot;
+      // 旧会话没有补充快照时按空列表处理，保持原有输入与恢复行为。
+      const supplements = snapshot.supplements || [];
+      // 优先复用冻结的解析快照；没有快照的旧会话才回退到解析 rawText。
+      const hasParsedSnapshot = snapshot.resumeParsed
+        && typeof snapshot.resumeParsed === 'object'
+        && !Array.isArray(snapshot.resumeParsed)
+        && typeof this.tools.factsFromParsed === 'function';
+      const hasExistingFacts = Array.isArray(session.resumeFacts) && session.resumeFacts.length > 0;
+      const hasExistingRequirements = Array.isArray(session.requirements) && session.requirements.length > 0;
+
       let jd;
       let resume;
       try {
-        [jd, resume] = await Promise.all([
-          this.tools.parseJD(session.inputSnapshot.jdText),
-          this.tools.parseResume(
-            session.inputSnapshot.resumeText,
-            // 旧会话没有补充快照时按空列表处理，保持原有输入与恢复行为。
-            session.inputSnapshot.supplements || [],
-          ),
-        ]);
+        const jdPromise = hasExistingRequirements
+          ? Promise.resolve({ requirements: session.requirements })
+          : this.tools.parseJD(snapshot.jdText);
+        const resumePromise = hasExistingFacts
+          // 失败重试时已生成的事实直接复用，不重建、不重复调用简历解析。
+          ? Promise.resolve({ facts: session.resumeFacts })
+          : hasParsedSnapshot
+            ? Promise.resolve(this.tools.factsFromParsed(
+              snapshot.resumeParsed,
+              supplements,
+              { resumeText: snapshot.resumeText || '' },
+            ))
+            : this.tools.parseResume(snapshot.resumeText, supplements);
+        [jd, resume] = await Promise.all([jdPromise, resumePromise]);
       } catch (error) {
         this._transition(session, null, 'parsing_failed', 'INPUT_PARSE_FAILED');
         await heartbeat.assertOwned(true);
         await this.repository.saveAnalysis(session, userId, claimToken, { clearClaim: true });
         throw error;
+      }
+      // 旧会话回退解析成功后冻结结果，后续重试不再调用简历解析。
+      if (!hasExistingFacts && !hasParsedSnapshot && resume.parsed) {
+        snapshot.resumeParsed = JSON.parse(JSON.stringify(resume.parsed));
+        if (resume.parserVersion) snapshot.parserVersion = resume.parserVersion;
       }
       session.requirements = jd.requirements;
       session.resumeFacts = resume.facts;

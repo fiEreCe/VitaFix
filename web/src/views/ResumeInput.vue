@@ -71,8 +71,8 @@
         <label
           for="resume-file"
           class="drop-zone"
-          :class="{ dragover: isDragover, 'has-file': uploadedFile, 'is-uploading': uploading }"
-          :aria-busy="uploading"
+          :class="{ dragover: isDragover, 'has-file': uploadedFile, 'is-uploading': processing }"
+          :aria-busy="processing"
           @dragover.prevent="isDragover = true"
           @dragleave.prevent="isDragover = false"
           @drop.prevent="handleDrop"
@@ -83,14 +83,14 @@
             type="file"
             accept=".pdf,.docx,.txt"
             aria-label="上传简历文件"
-            :aria-busy="uploading"
-            :disabled="uploading"
+            :aria-busy="processing"
+            :disabled="processing"
             @change="handleFileSelect"
           />
 
-          <template v-if="uploading">
+          <template v-if="processing">
             <van-loading size="32" />
-            <p class="drop-text">正在解析文件...</p>
+            <p class="drop-text">正在提取并识别简历内容，请稍候</p>
           </template>
 
           <template v-else-if="uploadedFile">
@@ -109,11 +109,57 @@
         </label>
       </div>
 
+      <!-- ============= 排版乱序警告 ============= -->
+      <div v-if="layoutWarning" class="layout-warning" role="alert">
+        <van-icon name="warning-o" aria-hidden="true" />
+        <div class="layout-warning-body">
+          <p class="layout-warning-title">
+            {{ layoutWarning.forced ? '识别结果可能不准确' : 'PDF 排版顺序可能错乱' }}
+          </p>
+          <p class="layout-warning-text">{{ layoutWarning.message }}</p>
+          <div v-if="!layoutWarning.forced" class="layout-warning-actions">
+            <button
+              type="button"
+              class="layout-action pressable"
+              data-test="paste-action"
+              @click="switchToPaste"
+            >
+              粘贴文本
+            </button>
+            <button
+              type="button"
+              class="layout-action pressable"
+              data-test="choose-file"
+              @click="chooseAnotherFile"
+            >
+              重新选择文件（推荐 DOCX）
+            </button>
+            <button
+              type="button"
+              class="layout-action layout-action-primary pressable"
+              data-test="force-upload"
+              @click="forceUpload"
+            >
+              仍然尝试识别
+            </button>
+          </div>
+          <label v-else class="layout-confirm">
+            <input v-model="layoutRiskAccepted" type="checkbox" />
+            <span>我已核对识别结果，仍要继续</span>
+          </label>
+        </div>
+      </div>
+
       <!-- ============= 解析结果展示 ============= -->
       <div v-if="parsedResult" class="parsed-section">
         <div class="section-header">
           <span class="section-title">AI 识别结果</span>
           <span class="section-hint">请检查识别是否准确</span>
+        </div>
+
+        <div v-if="parsedResult.summary" class="block-card">
+          <div class="block-header">📝 个人评价</div>
+          <p class="item-desc summary-text">{{ parsedResult.summary }}</p>
         </div>
 
         <div v-if="parsedResult.education?.length" class="block-card">
@@ -126,11 +172,16 @@
         </div>
 
         <div v-if="parsedResult.experience?.length" class="block-card">
-          <div class="block-header">💼 工作经历</div>
+          <div class="block-header">💼 工作与实习经历</div>
           <div v-for="(exp, i) in parsedResult.experience" :key="i" class="block-item">
             <div class="item-title">{{ exp.company }} · {{ exp.position }}</div>
             <div class="item-meta">{{ exp.period }}</div>
-            <div v-if="exp.description" class="item-desc">{{ exp.description }}</div>
+            <template v-if="exp.bullets?.length">
+              <ul class="bullet-list">
+                <li v-for="bullet in exp.bullets" :key="bullet.id">{{ bullet.text }}</li>
+              </ul>
+            </template>
+            <div v-else-if="exp.description" class="item-desc">{{ exp.description }}</div>
           </div>
         </div>
 
@@ -139,7 +190,12 @@
           <div v-for="(proj, i) in parsedResult.projects" :key="i" class="block-item">
             <div class="item-title">{{ proj.name }}</div>
             <div class="item-meta">{{ proj.role }} | {{ proj.period }}</div>
-            <div v-if="proj.description" class="item-desc">{{ proj.description }}</div>
+            <template v-if="proj.bullets?.length">
+              <ul class="bullet-list">
+                <li v-for="bullet in proj.bullets" :key="bullet.id">{{ bullet.text }}</li>
+              </ul>
+            </template>
+            <div v-else-if="proj.description" class="item-desc">{{ proj.description }}</div>
           </div>
         </div>
 
@@ -149,6 +205,30 @@
             <van-tag v-for="s in parsedResult.skills" :key="s" color="#1989fa" plain>{{ s }}</van-tag>
           </div>
         </div>
+
+        <div v-if="parsedResult.certifications?.length" class="block-card">
+          <div class="block-header">🏅 证书与语言</div>
+          <div class="tag-list">
+            <van-tag
+              v-for="cert in parsedResult.certifications"
+              :key="cert"
+              color="#07c160"
+              plain
+            >{{ cert }}</van-tag>
+          </div>
+        </div>
+
+        <div v-if="parsedResult.otherSections?.length" class="block-card">
+          <div class="block-header">📌 其他内容</div>
+          <div v-for="(section, i) in parsedResult.otherSections" :key="i" class="block-item">
+            <div class="item-title">{{ section.title }}</div>
+            <div class="item-desc">{{ section.content }}</div>
+          </div>
+        </div>
+
+        <div v-if="!hasAnalyzableExperience" class="empty-hint">
+          未识别到可分析的工作或项目经历，请补充经历或调整文本后重试。
+        </div>
       </div>
 
       <!-- ============= 操作按钮 ============= -->
@@ -157,9 +237,9 @@
           type="primary"
           block
           round
-          :loading="submitting"
-          :disabled="!resumeText.trim() && !uploadedFile"
-          @click="submitResume"
+          :loading="processing"
+          :disabled="processing || (!resumeText.trim() && !uploadedFile) || (method === 'upload' && layoutWarning && !layoutWarning.forced)"
+          @click="handlePrimary"
         >
           {{ parsedResult ? '重新识别' : 'AI识别简历' }}
         </van-button>
@@ -170,15 +250,18 @@
             block
             round
             type="success"
+            :disabled="processing || !canProceed()"
             @click="goSupplement"
           >
             确认，补充额外经历
           </van-button>
           <van-button
+            v-if="hasAnalyzableExperience"
             plain
             block
             round
             style="margin-top:8px"
+            :disabled="processing || !canProceed()"
             @click="startAnalysis"
           >
             跳过补充，直接分析
@@ -190,7 +273,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { resumeApi } from '../api'
@@ -209,8 +292,23 @@ const currentResumeId = ref('')
 const uploadedFile = ref(null)
 const isDragover = ref(false)
 const uploading = ref(false)
+const layoutWarning = ref(null)
+const layoutRiskAccepted = ref(false)
 
 const inputMethods = ['paste', 'upload']
+
+// 上传与文本重新识别共用同一互斥状态，处理期间禁止再次上传/重新识别/进入下一步。
+const processing = computed(() => uploading.value || submitting.value)
+
+const hasAnalyzableExperience = computed(() => {
+  const parsed = parsedResult.value
+  if (!parsed) return true
+  const entries = [...(parsed.projects || []), ...(parsed.experience || [])]
+  return entries.some((item) => (
+    (Array.isArray(item?.bullets) && item.bullets.some((bullet) => bullet?.text?.trim()))
+    || (typeof item?.description === 'string' && item.description.trim())
+  ))
+})
 
 function handleMethodKeydown(event) {
   const currentIndex = inputMethods.indexOf(method.value)
@@ -232,6 +330,7 @@ const jdId = computed(() => route.query.jdId || '')
 /** 拖拽上传 */
 function handleDrop(e) {
   isDragover.value = false
+  if (processing.value) return
   const file = e.dataTransfer.files[0]
   if (file) uploadFile(file)
 }
@@ -239,12 +338,44 @@ function handleDrop(e) {
 /** 点击选择文件 */
 function handleFileSelect(e) {
   const file = e.target.files[0]
-  if (file) uploadFile(file)
+  // 允许再次选择同一个文件
+  e.target.value = ''
+  if (file && !processing.value) uploadFile(file)
+}
+
+/** 新输入开始后，旧结果不能再作为可确认结果使用。 */
+function clearStaleResult() {
+  parsedResult.value = null
+  currentResumeId.value = ''
+}
+
+function resetLayoutWarning() {
+  layoutWarning.value = null
+  layoutRiskAccepted.value = false
+}
+
+function canProceed() {
+  return !layoutWarning.value?.forced || layoutRiskAccepted.value
+}
+
+function switchToPaste() {
+  method.value = 'paste'
+  resetLayoutWarning()
+}
+
+async function chooseAnotherFile() {
+  method.value = 'upload'
+  await nextTick()
+  document.getElementById('resume-file')?.click()
+}
+
+function forceUpload() {
+  if (uploadedFile.value) uploadFile(uploadedFile.value, { force: true })
 }
 
 /** 上传并解析文件 */
-async function uploadFile(file) {
-  if (uploading.value) return
+async function uploadFile(file, { force = false } = {}) {
+  if (processing.value) return
 
   const ext = '.' + file.name.split('.').pop().toLowerCase()
   const allowed = ['.pdf', '.docx', '.txt']
@@ -253,33 +384,56 @@ async function uploadFile(file) {
     return
   }
 
+  clearStaleResult()
+  resetLayoutWarning()
+  resumeText.value = ''
   uploading.value = true
   uploadedFile.value = file
 
   try {
-    const res = await resumeApi.upload(file)
+    const res = await resumeApi.upload(file, { force })
     resumeText.value = res.rawText
     parsedResult.value = res.parsed
     currentResumeId.value = res.id
+    if (res.layoutWarning) {
+      layoutWarning.value = {
+        forced: true,
+        message: '本次结果是在 PDF 排版顺序可能错乱的情况下识别的，请逐条核对后再继续。',
+        signals: res.layoutWarning.signals || [],
+      }
+      layoutRiskAccepted.value = false
+    }
     showToast('识别成功，请核对结果')
   } catch (e) {
-    uploadedFile.value = null
-    const requestId = e.requestId ? `（请求ID: ${e.requestId}）` : ''
-    console.error('简历上传失败', { code: e.code, requestId: e.requestId })
-    showToast('解析失败: ' + e.message + requestId)
+    // 失败时保留已选文件与可重试入口，但清除本次失效的 resumeId。
+    clearStaleResult()
+    if (e.code === 'RESUME_LAYOUT_DISORDERED') {
+      layoutWarning.value = {
+        forced: false,
+        message: e.message,
+        signals: e.signals || [],
+      }
+    } else {
+      const requestId = e.requestId ? `（请求ID: ${e.requestId}）` : ''
+      console.error('简历上传失败', { code: e.code, requestId: e.requestId })
+      showToast('解析失败: ' + e.message + requestId)
+    }
   } finally {
     uploading.value = false
   }
 }
 
-/** 文本提交 → AI解析 */
+/** 文本提交 → AI解析（用户主动触发的重新识别） */
 async function submitResume() {
+  if (processing.value) return
   const text = resumeText.value.trim()
   if (!text) {
     showToast('请先输入或上传简历')
     return
   }
 
+  clearStaleResult()
+  resetLayoutWarning()
   submitting.value = true
   try {
     const res = await resumeApi.create(text)
@@ -287,13 +441,25 @@ async function submitResume() {
     parsedResult.value = res.parsed
     showToast('识别成功，请核对结果')
   } catch (e) {
-    showToast('识别失败: ' + e.message)
+    const requestId = e.requestId ? `（请求ID: ${e.requestId}）` : ''
+    showToast('识别失败: ' + e.message + requestId)
   } finally {
     submitting.value = false
   }
 }
 
+/** 主按钮：已有文件但文本尚未就绪时重试上传，否则走文本重新识别。 */
+function handlePrimary() {
+  if (processing.value) return
+  if (method.value === 'upload' && uploadedFile.value && !resumeText.value.trim()) {
+    uploadFile(uploadedFile.value)
+    return
+  }
+  submitResume()
+}
+
 function goSupplement() {
+  if (!canProceed()) return
   // 持久化到 localStorage，防止刷新丢失
   savePendingState()
   router.push({
@@ -303,6 +469,7 @@ function goSupplement() {
 }
 
 function startAnalysis() {
+  if (!canProceed()) return
   savePendingState()
   router.push({
     path: '/supplement',
@@ -500,6 +667,100 @@ function formatFileSize(bytes) {
   color: var(--text-secondary);
   line-height: 1.5;
   white-space: pre-wrap;
+}
+
+.summary-text {
+  margin: 0;
+}
+
+.bullet-list {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+.bullet-list li + li {
+  margin-top: 4px;
+}
+
+.empty-hint {
+  background: #fff7e6;
+  border-radius: var(--radius-md);
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #d46b08;
+}
+
+/* ============ 版面乱序警告 ============ */
+.layout-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: #fff7e6;
+  border: 1px solid #ffd591;
+  border-radius: var(--radius-md);
+  padding: 12px;
+  margin-bottom: 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #ad4e00;
+}
+
+.layout-warning .van-icon {
+  font-size: 18px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.layout-warning-body {
+  min-width: 0;
+}
+
+.layout-warning-title {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.layout-warning-text {
+  margin: 0 0 10px;
+  word-break: break-word;
+}
+
+.layout-warning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.layout-action {
+  min-height: 2rem;
+  padding: 4px 10px;
+  border: 1px solid #ffd591;
+  border-radius: 6px;
+  background: #fff;
+  color: #ad4e00;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.layout-action-primary {
+  border-color: #fa8c16;
+  background: #fa8c16;
+  color: #fff;
+}
+
+.layout-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.layout-confirm input {
+  margin-top: 2px;
 }
 
 .tag-list {

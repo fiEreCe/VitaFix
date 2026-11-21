@@ -98,7 +98,10 @@ test('agent input loader queries JD, Resume, and Supplement by id plus userId', 
   const originals = { jd: JD.findOne, resume: Resume.findOne, supplement: Supplement.findOne };
   const filters = [];
   JD.findOne = async (filter) => { filters.push({ model: 'jd', filter }); return { rawText: 'JD' }; };
-  Resume.findOne = async (filter) => { filters.push({ model: 'resume', filter }); return { rawText: 'resume' }; };
+  Resume.findOne = async (filter) => {
+    filters.push({ model: 'resume', filter });
+    return { rawText: 'resume', parsed: { summary: '认真负责' }, parserVersion: 'resume-basic-v1' };
+  };
   Supplement.findOne = async (filter) => {
     filters.push({ model: 'supplement', filter });
     return { items: [{ type: '实习', title: '数据分析实习', description: '使用SQL分析用户行为', includedInResume: false }] };
@@ -112,6 +115,8 @@ test('agent input loader queries JD, Resume, and Supplement by id plus userId', 
   assert.deepEqual(await loadOwnedInputs('jd1', 'resume1', 'u1'), {
     jdText: 'JD',
     resumeText: 'resume',
+    resumeParsed: { summary: '认真负责' },
+    parserVersion: 'resume-basic-v1',
     supplements: [{
       type: '实习',
       title: '数据分析实习',
@@ -141,6 +146,8 @@ test('agent input loader treats a missing supplement as an empty list', async (t
   assert.deepEqual(await loadOwnedInputs('jd1', 'resume1', 'u1'), {
     jdText: 'JD',
     resumeText: 'resume',
+    resumeParsed: null,
+    parserVersion: '',
     supplements: [],
   });
 });

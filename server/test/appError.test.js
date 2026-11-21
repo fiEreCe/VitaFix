@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { AppError, toErrorResponse } = require('../utils/appError');
+const { AppError, toErrorResponse, publicError, sendError } = require('../utils/appError');
 
 test('formats a structured public error', () => {
   const error = new AppError('INPUT_NOT_FOUND', '输入不存在或无权访问', {
@@ -41,4 +41,43 @@ test('non-public application errors do not expose internal details', () => {
   assert.equal(result.status, 500);
   assert.equal(result.body.error.code, 'INTERNAL_ERROR');
   assert.doesNotMatch(JSON.stringify(result), /private detail|DATABASE_WRITE_FAILED/);
+});
+
+test('sendError exposes safe details without overriding core fields', () => {
+  const res = {
+    locals: {},
+    statusCode: null,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    },
+  };
+
+  sendError(res, publicError(
+    'RESUME_LAYOUT_DISORDERED',
+    '检测到 PDF 文字顺序可能错乱，建议上传 DOCX 或按阅读顺序粘贴文本',
+    {
+      status: 422,
+      details: {
+        canForce: true,
+        signals: ['content_before_first_heading', 'adjacent_headings'],
+        code: 'HACKED',
+        message: '不应覆盖',
+      },
+    },
+  ));
+
+  assert.equal(res.statusCode, 422);
+  assert.deepEqual(res.body.error, {
+    code: 'RESUME_LAYOUT_DISORDERED',
+    message: '检测到 PDF 文字顺序可能错乱，建议上传 DOCX 或按阅读顺序粘贴文本',
+    retryable: false,
+    canForce: true,
+    signals: ['content_before_first_heading', 'adjacent_headings'],
+  });
 });

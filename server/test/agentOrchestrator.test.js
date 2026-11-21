@@ -5,6 +5,7 @@ const { AgentOrchestrator } = require('../services/agent/agentOrchestrator');
 function makeAnalysisHarness({ state = 'draft', expiresAt = null, supplements } = {}) {
   const now = new Date('2026-01-01T00:00:00.000Z');
   let parseCalls = 0;
+  let factsFromParsedCalls = 0;
   const parseResumeInputs = [];
   const matchInputs = [];
   const store = {
@@ -98,6 +99,23 @@ function makeAnalysisHarness({ state = 'draft', expiresAt = null, supplements } 
           source: 'supplement',
         });
       });
+      return {
+        facts,
+        parsed: { experience: [{ company: '示例公司', description: '参与用户访谈' }] },
+        parserVersion: 'resume-basic-v1',
+      };
+    },
+    async factsFromParsed(parsed, frozenSupplements = []) {
+      factsFromParsedCalls += 1;
+      const facts = [
+        { id: 'fact-1', sourceText: '参与用户访谈', confirmation: 'confirmed', source: 'resume' },
+        ...frozenSupplements.map((_item, index) => ({
+          id: `fact-${index + 2}`,
+          sourceText: '补充的用户研究经历',
+          confirmation: 'confirmed',
+          source: 'supplement',
+        })),
+      ];
       return { facts };
     },
     async matchEvidence({ requirements, facts }) {
@@ -119,6 +137,7 @@ function makeAnalysisHarness({ state = 'draft', expiresAt = null, supplements } 
     app,
     store,
     parseCalls: () => parseCalls,
+    factsFromParsedCalls: () => factsFromParsedCalls,
     parseResumeInputs,
     matchInputs,
   };
@@ -164,6 +183,39 @@ test('createSession freezes supplementary experiences independently of later sou
     description: '使用SQL分析用户行为',
     includedInResume: false,
   }]);
+});
+
+test('createSession freezes the parsed resume snapshot', async () => {
+  const harness = makeAnalysisHarness();
+  const parsed = {
+    experience: [{ company: '示例公司', bullets: [{ id: 'exp-1-b1', text: '参与用户访谈' }] }],
+  };
+
+  const created = await harness.app.createSession({
+    userId: 'u1',
+    jdText: 'JD',
+    resumeText: '简历',
+    resumeParsed: parsed,
+    parserVersion: 'resume-basic-v1',
+  });
+
+  parsed.experience[0].bullets[0].text = '后来修改的内容';
+  assert.equal(created.inputSnapshot.resumeParsed.experience[0].bullets[0].text, '参与用户访谈');
+  assert.equal(created.inputSnapshot.parserVersion, 'resume-basic-v1');
+});
+
+test('startAnalysis reuses the frozen parsed snapshot without calling the resume parser', async () => {
+  const harness = makeAnalysisHarness({ state: 'draft' });
+  harness.store.inputSnapshot.resumeParsed = {
+    experience: [{ company: '示例公司', description: '参与用户访谈' }],
+  };
+  harness.store.inputSnapshot.parserVersion = 'resume-basic-v1';
+
+  const result = await harness.app.startAnalysis('session-1', 'u1');
+
+  assert.equal(result.state, 'evidence_ready');
+  assert.equal(harness.parseResumeInputs.length, 0);
+  assert.equal(harness.factsFromParsedCalls(), 1);
 });
 
 test('analysis passes frozen supplements to resume parsing and evidence matching', async () => {
@@ -214,6 +266,9 @@ test('recovery after failure reuses the frozen supplement snapshot', async () =>
     description: '旧补充内容',
     includedInResume: false,
   }]);
+  // 旧会话回退解析后的结果冻结到会话，后续重试不再重复调用。
+  assert.equal(harness.store.inputSnapshot.parserVersion, 'resume-basic-v1');
+  assert.ok(harness.store.inputSnapshot.resumeParsed);
 });
 
 test('does not steal a live analysis lease and keeps waiting on the same session', async () => {

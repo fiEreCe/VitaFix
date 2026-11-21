@@ -38,13 +38,24 @@ class DeepSeekService {
     return error.response.status >= 500 || error.response.status === 429;
   }
 
+  _thinkingOption(options) {
+    // 只在调用方显式传入时发送，避免改变其他功能的默认行为。
+    // 部署的模型/接口不支持该参数时，用 DEEPSEEK_THINKING_CONTROL=off 关闭发送。
+    if (!options.thinking) return null;
+    if (String(config.deepseek.thinkingControl || '').toLowerCase() === 'off') return null;
+    return options.thinking;
+  }
+
   _buildPayload(prompt, options) {
-    return {
+    const payload = {
       model: options.model || config.deepseek.model,
       messages: [{ role: 'user', content: prompt }],
       temperature: options.temperature ?? 0.1,
       max_tokens: options.maxTokens || 4096,
     };
+    const thinking = this._thinkingOption(options);
+    if (thinking) payload.thinking = thinking;
+    return payload;
   }
 
   _publicError(error) {
@@ -58,13 +69,31 @@ class DeepSeekService {
     return wrapped;
   }
 
+  _notifyDiagnostics(options, name, payload) {
+    const callback = options?.diagnostics?.[name];
+    if (typeof callback !== 'function') return;
+    try {
+      callback(payload);
+    } catch (error) {
+      // 诊断回调不能影响主流程，也不记录正文/提示词。
+      console.error('[DeepSeek] diagnostics 回调失败', { name, errorName: error?.name });
+    }
+  }
+
   async chat(prompt, options = {}, retries = 2) {
+    const queuedAt = Date.now();
     await this._acquireSlot();
+    this._notifyDiagnostics(options, 'onQueue', { queueMs: Date.now() - queuedAt });
     try {
       for (let attempt = 0; attempt <= retries; attempt += 1) {
+        const startedAt = Date.now();
+        const payload = this._buildPayload(prompt, options);
+        const attemptInfo = {
+          attempt: attempt + 1,
+          thinking: Boolean(payload.thinking),
+          thinkingType: payload.thinking?.type,
+        };
         try {
-          const startedAt = Date.now();
-          const payload = this._buildPayload(prompt, options);
           const response = await this.client.post('/chat/completions', payload);
           const durationMs = Date.now() - startedAt;
           const choice = response.data?.choices?.[0];
@@ -110,8 +139,20 @@ class DeepSeekService {
             });
           }
 
+          this._notifyDiagnostics(options, 'onAttempt', {
+            ...attemptInfo,
+            durationMs,
+            finishReason,
+            usage: response.data?.usage,
+          });
           return text;
         } catch (error) {
+          this._notifyDiagnostics(options, 'onAttempt', {
+            ...attemptInfo,
+            durationMs: Date.now() - startedAt,
+            errorCode: error?.code,
+            status: error?.response?.status,
+          });
           if (attempt === retries || !this._isRetryable(error)) throw this._publicError(error);
           await this.delay(1000 * (attempt + 1));
         }

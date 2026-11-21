@@ -30,7 +30,7 @@ function requestIdMiddleware(req, res, next) {
   next();
 }
 
-router.post('/', resumeController.create);
+router.post('/', requestIdMiddleware, resumeController.create);
 
 // multer 错误处理（Express 5 不自动捕获 multer 错误）
 router.post('/upload', requestIdMiddleware, (req, res, next) => {

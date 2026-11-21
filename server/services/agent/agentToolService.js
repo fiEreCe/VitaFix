@@ -6,6 +6,7 @@ const skillSynonyms = require('../../data/skill-synonyms.json');
 const { validateToolResult } = require('../../domain/agent/contracts');
 const { evidenceOverlap, normalizeText } = require('../../domain/agent/textEvidence');
 const { buildSupplementFacts } = require('./supplementEvidence');
+const { publicError } = require('../../utils/appError');
 const {
   ASSESS_ANSWER_PROMPT,
   MODIFICATION_VALIDATION_PROMPT,
@@ -34,24 +35,78 @@ class AgentToolService {
     const requirements = [...(parsed.requirements || []), ...(parsed.responsibilities || [])].map((sourceText, index) => ({ id: `req-${index + 1}`, sourceText, priority: 100 - index }));
     return { requirements: requirements.length ? requirements : [{ id: 'req-1', sourceText: parsed.position || '岗位要求', priority: 100 }] };
   }
-  async parseResume(rawText, supplements = []) {
-    const parsed = await resumeParser.parse(rawText);
-    const entries = [...(parsed.projects || []), ...(parsed.experience || [])];
-    // 自动解析只产生“待确认”事实：用户核对前不得进入候选生成与审核。
-    const resumeFacts = entries.map((item, index) => ({
-      id: `fact-${index + 1}`, sourceText: item.description || item.name || item.position || '', action: item.description || item.role || '',
-      context: item.name || item.company || '', contribution: item.role || '参与相关工作', method: '', result: '', quantity: '',
-      confirmation: 'pending_confirmation', confirmationSource: 'auto', source: 'resume',
-    })).filter((item) => item.sourceText);
-    const facts = resumeFacts.length
-      ? resumeFacts
-      : [{ id: 'fact-1', sourceText: rawText.slice(0, 300), action: '', context: '', contribution: '', confirmation: 'pending_confirmation', confirmationSource: 'auto', source: 'resume' }];
+  /**
+   * 把已经冻结的解析快照转换为待确认事实。
+   * 一条工作/项目 bullet 对应一条事实；旧数据没有 bullets 时整段 description 作为一条。
+   * 不再用全文前 300 字伪造工作事实。
+   */
+  factsFromParsed(parsed, supplements = [], { resumeText = '' } = {}) {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw publicError(
+        'AGENT_RESUME_FACTS_EMPTY',
+        '未识别到可分析的工作或项目经历，请补充经历或调整文本后重试',
+        { status: 400 },
+      );
+    }
+
+    const entries = [
+      ...(Array.isArray(parsed.projects) ? parsed.projects : []),
+      ...(Array.isArray(parsed.experience) ? parsed.experience : []),
+    ];
+
+    const resumeFacts = [];
+    for (const item of entries) {
+      if (!item || typeof item !== 'object') continue;
+      const context = String(item.name || item.company || '').trim();
+      const contribution = String(item.role || item.position || '').trim() || '参与相关工作';
+      const bullets = Array.isArray(item.bullets) ? item.bullets : [];
+      const sources = bullets
+        .map((bullet) => String(bullet?.text || '').trim())
+        .filter(Boolean);
+      if (!sources.length) {
+        const description = String(item.description || '').trim();
+        if (description) sources.push(description);
+      }
+
+      for (const sourceText of sources) {
+        // 自动解析只产生“待确认”事实：用户核对前不得进入候选生成与审核。
+        resumeFacts.push({
+          id: `fact-${resumeFacts.length + 1}`,
+          sourceText,
+          action: sourceText,
+          context,
+          contribution,
+          method: '',
+          result: '',
+          quantity: '',
+          confirmation: 'pending_confirmation',
+          confirmationSource: 'auto',
+          source: 'resume',
+        });
+      }
+    }
+
     const supplementFacts = buildSupplementFacts(supplements, {
-      resumeText: rawText,
-      resumeFacts: facts,
-      startIndex: facts.length,
+      resumeText,
+      resumeFacts,
+      startIndex: resumeFacts.length,
     });
-    return { facts: [...facts, ...supplementFacts] };
+    const facts = [...resumeFacts, ...supplementFacts];
+    if (!facts.length) {
+      throw publicError(
+        'AGENT_RESUME_FACTS_EMPTY',
+        '未识别到可分析的工作或项目经历，请补充经历或调整文本后重试',
+        { status: 400 },
+      );
+    }
+    return { facts };
+  }
+
+  async parseResume(rawText, supplements = []) {
+    // 旧会话回退路径：只有没有解析快照时才调用，结果由调用方冻结到会话。
+    const parsed = await resumeParser.parse(rawText);
+    const { facts } = this.factsFromParsed(parsed, supplements, { resumeText: rawText });
+    return { facts, parsed, parserVersion: resumeParser.parserVersion };
   }
   async matchEvidence({ requirements, facts }) {
     return { matches: requirements.map((requirement) => {

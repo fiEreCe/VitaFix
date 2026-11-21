@@ -30,6 +30,9 @@ async function loadOwnedInputs(jdId, resumeId, userId, { supplementRepository = 
   return {
     jdText: jd.rawText,
     resumeText: resume.rawText,
+    // 创建会话时冻结简历解析快照，启动 Agent 时无需再次解析同一份简历。
+    resumeParsed: resume.parsed || null,
+    parserVersion: resume.parserVersion || '',
     supplements: normalizeSupplementItems(supplement?.items),
   };
 }

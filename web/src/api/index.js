@@ -21,6 +21,8 @@ export function readError(payload, status) {
 
   error.status = status
   if (typeof requestId === 'string' && requestId) error.requestId = requestId
+  if (typeof value?.canForce === 'boolean') error.canForce = value.canForce
+  if (Array.isArray(value?.signals)) error.signals = value.signals
   return error
 }
 
@@ -72,8 +74,9 @@ async function request(url, options = {}) {
 }
 
 /* 文件上传专用：发送 FormData */
-async function upload(url, formData) {
-  const response = await fetch(`${BASE_URL}${url}`, {
+async function upload(url, formData, { force = false } = {}) {
+  const query = force ? '?force=1' : ''
+  const response = await fetch(`${BASE_URL}${url}${query}`, {
     method: 'POST',
     headers: { ...userIdHeader() },  // 上传也要带用户ID
     body: formData,
@@ -105,10 +108,10 @@ export const resumeApi = {
   create(rawText) {
     return request('/resume', { method: 'POST', data: { rawText } })
   },
-  upload(file) {
+  upload(file, options = {}) {
     const formData = new FormData()
     formData.append('file', file)
-    return upload('/resume/upload', formData)
+    return upload('/resume/upload', formData, options)
   },
   update(id, parsed) {
     return request(`/resume/${id}`, { method: 'PUT', data: { parsed } })

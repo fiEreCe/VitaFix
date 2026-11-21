@@ -3,6 +3,7 @@ class AppError extends Error {
     status = 400,
     retryable = false,
     expose = true,
+    details = null,
   } = {}) {
     super(message);
     this.name = 'AppError';
@@ -10,6 +11,7 @@ class AppError extends Error {
     this.status = status;
     this.retryable = retryable;
     this.expose = expose;
+    this.details = details;
   }
 }
 
@@ -25,6 +27,8 @@ const ERROR_MESSAGES = Object.freeze({
   INPUT_REQUIRED: '请提供完整输入',
   ANSWER_REQUIRED: '回答不能为空',
   TEXT_REQUIRED: '文本不能为空',
+  RESUME_PARSE_INVALID: '简历解析结果不完整或引用无效，请重试',
+  AGENT_RESUME_FACTS_EMPTY: '未识别到可分析的工作或项目经历，请补充经历或调整文本后重试',
 });
 
 function errorFromCode(code) {
@@ -54,16 +58,23 @@ function toErrorResponse(error) {
         retryable: true,
       });
 
-  return {
-    status: publicError.status,
-    body: {
-      error: {
-        code: publicError.code,
-        message: publicError.message,
-        retryable: publicError.retryable,
-      },
+  const body = {
+    error: {
+      code: publicError.code,
+      message: publicError.message,
+      retryable: publicError.retryable,
     },
   };
+
+  if (publicError.details && typeof publicError.details === 'object' && !Array.isArray(publicError.details)) {
+    for (const [key, value] of Object.entries(publicError.details)) {
+      if (!['code', 'message', 'retryable', 'requestId'].includes(key)) {
+        body.error[key] = value;
+      }
+    }
+  }
+
+  return { status: publicError.status, body };
 }
 
 function sendError(res, error) {

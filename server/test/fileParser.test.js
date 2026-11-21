@@ -69,6 +69,52 @@ test('unknown file formats are rejected as unsupported', async () => {
   );
 });
 
+function pdfBuffer() {
+  return Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.from('body')]);
+}
+
+test('PDF parser resources are released after a successful parse', async () => {
+  let destroyed = 0;
+  class FakePDFParse {
+    async getText() {
+      return { text: '张三 前端开发工程师 三年经验' };
+    }
+
+    async destroy() {
+      destroyed += 1;
+    }
+  }
+  const parser = new fileParser.FileParser({ PDFParse: FakePDFParse });
+
+  const text = await parser.extractText(pdfBuffer(), '.pdf');
+
+  assert.match(text, /张三/);
+  assert.equal(destroyed, 1);
+});
+
+test('PDF release failure does not override the original business error', async () => {
+  let destroyed = 0;
+  class FakePDFParse {
+    async getText() {
+      const error = new Error('Invalid PDF structure.');
+      error.name = 'InvalidPDFException';
+      throw error;
+    }
+
+    async destroy() {
+      destroyed += 1;
+      throw new Error('release failed');
+    }
+  }
+  const parser = new fileParser.FileParser({ PDFParse: FakePDFParse });
+
+  await assert.rejects(
+    () => parser.extractText(pdfBuffer(), '.pdf'),
+    isClientError('RESUME_FILE_CORRUPTED'),
+  );
+  assert.equal(destroyed, 1);
+});
+
 test('corrupt PDF and DOCX errors are classified as client errors', () => {
   assert.equal(fileParser.isCorruptPdfError({ name: 'InvalidPDFException', message: 'Invalid PDF structure.' }), true);
   assert.equal(fileParser.isCorruptDocxError({ message: "Can't find end of central directory" }), true);

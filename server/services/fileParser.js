@@ -48,6 +48,11 @@ function isCorruptDocxError(error) {
  * 文件解析服务 - 从简历文件（PDF/DOCX/TXT）中提取文字
  */
 class FileParser {
+  constructor({ PDFParse: PDFParser = PDFParse } = {}) {
+    // 允许测试注入假的 PDF 解析器，生产默认使用 pdf-parse v2。
+    this.PDFParser = PDFParser;
+  }
+
   /**
    * 从文件中提取文本
    * @param {Buffer} buffer - 文件二进制数据
@@ -81,10 +86,11 @@ class FileParser {
       throw publicError('RESUME_FILE_CORRUPTED', '文件不是有效的 PDF，请重新导出后上传', { status: 400 });
     }
 
+    let parser;
     try {
       // pdf-parse v2 要求 Uint8Array，Buffer 需显式转换
       const uint8Array = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
-      const parser = new PDFParse(uint8Array);
+      parser = new this.PDFParser(uint8Array);
       const result = await parser.getText();
       const text = result?.text || '';
 
@@ -107,6 +113,15 @@ class FileParser {
       }
       // 未识别的解析器异常按服务端故障处理
       throw error;
+    } finally {
+      // 无论成功或异常都释放 PDF 资源；释放失败不能覆盖原始业务异常。
+      if (parser && typeof parser.destroy === 'function') {
+        try {
+          await parser.destroy();
+        } catch (releaseError) {
+          console.error('[FileParser] PDF 资源释放失败', { errorName: releaseError?.name });
+        }
+      }
     }
   }
 

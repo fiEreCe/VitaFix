@@ -34,6 +34,35 @@ test('create forwards loaded supplementary experiences into session creation', a
   assert.equal(captured.resumeText, '简历');
 });
 
+test('create freezes the loaded resume parse snapshot with the session', async () => {
+  let captured = null;
+  const resumeParsed = {
+    summary: '认真负责',
+    experience: [{ company: '示例公司', bullets: [{ id: 'exp-1-b1', text: '参与用户访谈' }] }],
+  };
+  const controller = createAgentSessionController({
+    orchestrator: {
+      createSession: async (value) => {
+        captured = value;
+        return { id: 'session-1', state: 'draft' };
+      },
+    },
+    loadInputs: async () => ({
+      jdText: 'JD',
+      resumeText: '简历',
+      resumeParsed,
+      parserVersion: 'resume-basic-v1',
+      supplements: [],
+    }),
+  });
+  const res = response();
+  await controller.create({ userId: 'u1', body: { jdId: 'jd1', resumeId: 'resume1' } }, res);
+
+  assert.equal(res.statusCode, 201);
+  assert.deepEqual(captured.resumeParsed, resumeParsed);
+  assert.equal(captured.parserVersion, 'resume-basic-v1');
+});
+
 test('list scopes to the current user, paginates, and returns only summary fields', async () => {
   let captured = null;
   const controller = createAgentSessionController({
