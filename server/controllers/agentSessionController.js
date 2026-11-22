@@ -39,6 +39,7 @@ async function loadOwnedInputs(jdId, resumeId, userId, { supplementRepository = 
 
 function createAgentSessionRepository() {
   const persistedFields = [
+    'schemaVersion', 'workflowVersion', 'inputVersion', 'documentUnits', 'analysisProgress', 'analysisError',
     'state', 'currentStep', 'currentTaskId', 'inputSnapshot', 'requirements',
     'resumeFacts', 'matches', 'tasks', 'transitions', 'handoff',
   ];
@@ -71,7 +72,8 @@ function createAgentSessionRepository() {
         $set: {
           state: to,
           analysisClaimToken: token,
-          analysisClaimExpiresAt: expiresAt,
+          // 聚合管道更新不经过 Mongoose 类型转换，这里显式保证写入的是 Date。
+          analysisClaimExpiresAt: expiresAt instanceof Date ? expiresAt : new Date(expiresAt),
           transitions: {
             $concatArrays: [
               { $ifNull: ['$transitions', []] },
@@ -93,6 +95,9 @@ function createAgentSessionRepository() {
         { _id: value._id || value.id, userId, analysisClaimToken: token },
         {
           $set: {
+            documentUnits: value.documentUnits,
+            analysisProgress: value.analysisProgress,
+            analysisError: value.analysisError,
             state: value.state,
             currentStep: value.currentStep,
             inputSnapshot: value.inputSnapshot,
@@ -113,6 +118,15 @@ function createAgentSessionRepository() {
       { _id: id, userId, analysisClaimToken: token },
       { $set: { analysisClaimExpiresAt: expiresAt } },
       { new: true },
+    ),
+    claimWorkbenchTask: async (id, userId, taskId, version, operation) => AgentSession.findOneAndUpdate(
+      { _id: id, userId, expiresAt: { $gt: new Date() }, tasks: { $elemMatch: { id: taskId, taskVersion: version,
+        $or: [{ 'operation.status': { $ne: 'running' } }, { 'operation.expiresAt': { $lte: new Date().toISOString() } }] } } },
+      { $set: { 'tasks.$.operation': operation }, $inc: { 'tasks.$.taskVersion': 1 } }, { new: true },
+    ),
+    saveWorkbenchTask: async (id, userId, task, operationId) => AgentSession.findOneAndUpdate(
+      { _id: id, userId, expiresAt: { $gt: new Date() }, tasks: { $elemMatch: { id: task.id, 'operation.id': operationId } } },
+      { $set: { 'tasks.$': task, state: 'task_in_progress' } }, { new: true, runValidators: true },
     ),
     list: async ({ userId, page, pageSize, sort }) => {
       const query = { userId };
@@ -143,9 +157,25 @@ function createAgentSessionRepository() {
   };
 }
 
-function createAgentSessionController({ orchestrator, loadInputs, repository, supplementRepository } = {}) {
+function createAgentSessionController({ orchestrator, loadInputs, repository, supplementRepository, workbenchEnabled = !orchestrator && process.env.EVIDENCE_WORKBENCH_V2_ENABLED === 'true' } = {}) {
   const store = repository || createAgentSessionRepository();
   const app = orchestrator || new AgentOrchestrator({ repository: store, tools });
+  const { WorkbenchService } = require('../services/agent/workbenchService');
+  const workbench = new WorkbenchService({ repository: store });
+  const dispatch = (kind, legacy) => async (req, res) => {
+    try {
+      const session = await store.get(req.params.id, req.userId);
+      if (!session) throw Error('AGENT_SESSION_NOT_FOUND');
+      if (session.schemaVersion !== 2) return legacy ? legacy(req, res) : res.status(400).json({ error: '此操作需要新版本会话。' });
+      let action = kind; let data = req.body || {};
+      if (kind === 'retry') {
+        const task = session.tasks.find(t => t.id === req.params.taskId);
+        if (!task?.operation || (task.operation.status !== 'failed' && !(task.operation.status === 'running' && new Date(task.operation.expiresAt) <= new Date()))) throw Error('TASK_NOT_RETRYABLE');
+        action = task.operation.kind; data = task.operation.data;
+      }
+      res.status(202).json(await workbench.taskCommand(req.params.id, req.userId, req.params.taskId, action, data));
+    } catch (error) { sendError(res, error); }
+  };
   const getInputs = loadInputs || ((jdId, resumeId, userId) => loadOwnedInputs(
     jdId,
     resumeId,
@@ -172,7 +202,7 @@ function createAgentSessionController({ orchestrator, loadInputs, repository, su
   };
 
   return {
-    async create(req, res) { try { const { jdId, resumeId } = req.body || {}; if (!jdId || !resumeId) throw new Error('INPUT_REQUIRED'); const input = await getInputs(jdId, resumeId, req.userId); const session = await app.createSession({ userId: req.userId, jdId, resumeId, ...input }); res.status(201).json({ id: session.id || session._id.toString(), state: session.state }); } catch (error) { sendError(res, error); } },
+    async create(req, res) { try { const { jdId, resumeId } = req.body || {}; if (!jdId || !resumeId) throw new Error('INPUT_REQUIRED'); const input = await getInputs(jdId, resumeId, req.userId); const values = { userId: req.userId, jdId, resumeId, ...input }; const session = workbenchEnabled ? await workbench.create(values) : await app.createSession(values); res.status(201).json({ id: session.id || session._id.toString(), state: session.state, schemaVersion: session.schemaVersion }); } catch (error) { sendError(res, error); } },
     async remove(req, res) {
       try { res.json(await require('../services/retention').service().remove('agent', req.params.id, req.userId)); }
       catch (error) { res.status(503).json({ error: '删除未完成，请重试；服务需要支持事务的 MongoDB。' }); }
@@ -205,15 +235,28 @@ function createAgentSessionController({ orchestrator, loadInputs, repository, su
         return sendError(res, error);
       }
     },
-    start: command((req) => app.startAnalysis(req.params.id, req.userId)),
-    selectTask: command((req) => app.selectTask(req.params.id, req.userId, req.params.taskId)),
-    answer: command((req) => { if (!req.body?.answer?.trim()) throw new Error('ANSWER_REQUIRED'); return app.submitAnswer(req.params.id, req.userId, req.params.taskId, req.body.answer.trim()); }),
+    async start(req, res) {
+      try {
+        const session = await store.get(req.params.id, req.userId);
+        if (!session) throw Error('AGENT_SESSION_NOT_FOUND');
+        if (session.schemaVersion !== 2) return command(r => app.startAnalysis(r.params.id, r.userId))(req, res);
+        if (session.expiresAt && session.expiresAt <= new Date()) throw Error('SESSION_EXPIRED');
+        setImmediate(() => workbench.start(req.params.id, req.userId).catch(() => {}));
+        res.status(202).json({ id: req.params.id, state: session.state });
+      } catch (error) { sendError(res, error); }
+    },
+    async units(req, res) { try { const session = await workbench.get(req.params.id, req.userId); res.json({ units: session.documentUnits }); } catch (error) { sendError(res, error); } },
+    async taskDetail(req, res) { try { const session = await workbench.get(req.params.id, req.userId); const task = session.tasks.find(t => t.id === req.params.taskId); if (!task) throw Error('AGENT_TASK_NOT_FOUND'); res.json(task); } catch (error) { sendError(res, error); } },
+    evidenceSelection: dispatch('evidence-selection'),
+    localFact: dispatch('local-fact'),
+    selectTask: dispatch('select', command((req) => app.selectTask(req.params.id, req.userId, req.params.taskId))),
+    answer: dispatch('answers', command((req) => { if (!req.body?.answer?.trim()) throw new Error('ANSWER_REQUIRED'); return app.submitAnswer(req.params.id, req.userId, req.params.taskId, req.body.answer.trim()); })),
     reviewFact: command((req) => app.reviewFact(req.params.id, req.userId, req.params.taskId, req.params.factId, req.body?.decision, req.body?.fact)),
-    generate: command((req) => app.generateCandidate(req.params.id, req.userId, req.params.taskId)),
-    retry: command((req) => app.retryCurrentStep(req.params.id, req.userId, req.params.taskId)),
-    validateModification: command((req) => { if (!req.body?.text?.trim()) throw new Error('TEXT_REQUIRED'); return app.validateModification(req.params.id, req.userId, req.params.taskId, req.body.text); }),
+    generate: dispatch('generate', command((req) => app.generateCandidate(req.params.id, req.userId, req.params.taskId))),
+    retry: dispatch('retry', command((req) => app.retryCurrentStep(req.params.id, req.userId, req.params.taskId))),
+    validateModification: dispatch('validate', command((req) => { if (!req.body?.text?.trim()) throw new Error('TEXT_REQUIRED'); return app.validateModification(req.params.id, req.userId, req.params.taskId, req.body.text); })),
     completeWithRisk: command((req) => app.completeWithRisk(req.params.id, req.userId, req.params.taskId)),
-    decide: command((req) => app.decide(req.params.id, req.userId, req.params.taskId, req.body)),
+    decide: dispatch('decision', command((req) => app.decide(req.params.id, req.userId, req.params.taskId, req.body))),
     returnControl: command((req) => app.chooseReturnControl(req.params.id, req.userId, req.params.taskId, req.body?.action, req.body?.text)),
     handoff: command((req) => app.getHandoff(req.params.id, req.userId)),
   };

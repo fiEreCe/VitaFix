@@ -122,6 +122,16 @@
 
 ## 本地开发
 
+### 证据匹配工作台（新流程）
+
+已实现实施规格第 3、4 节的工作台流程与最多两轮召回。新建会话通过 `server/.env` 中的 `EVIDENCE_WORKBENCH_V2_ENABLED=true` 启用；未启用时沿用原入口。已有版本 2 会话仍可查看和操作。
+
+启用前配置 `EMBEDDING_API_KEY`、对应地域兼容接口的 `EMBEDDING_BASE_URL`，默认模型 `text-embedding-v4`、维度 1024。LLM 继续使用现有 DeepSeek 配置，可用 `EVIDENCE_JUDGE_MODEL`、`REVISION_MODEL` 分别覆盖。完整变量见 `server/.env.example`。向量服务未配置或不可用时会显示可重试错误，不用关键词结果冒充证据判断。
+
+新流程按 JD 原文展示五类证据关系；首次默认展示最多三条相关经历，支持原文定位、选择修改 bullet、手选证据评估、任务局部补充、候选审核、编辑后重新检查、采用/保持原文/跳过与复制。相关性检索和事实支撑分开，partial/transferable/pending 均不触发第二轮。只有首轮完整成功且全无相关证据时，才分批检查剩余单元；刷新和重试复用已存轮次与批次。
+
+集中端到端验证：安装前后端依赖后，在 `web` 运行 `npm run test:e2e:workbench`。测试使用真实 Express 路由、临时 MongoDB 副本集、本地合成模型 HTTP 服务和 Edge 浏览器，不访问生产数据库或收费模型。首次运行需要下载 MongoDB 测试二进制；测试依赖要求 Node.js 20.19+。这验证产品流程与召回规则，不代表真实模型效果评测。
+
 ```bash
 # 1. 安装依赖
 cd web && npm install

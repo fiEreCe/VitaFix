@@ -72,6 +72,6 @@ const startServer = async () => {
   setInterval(() => cleanupOldData().catch(() => {}), 24 * 60 * 60 * 1000);
 };
 
-startServer();
+if (require.main === module) startServer();
 
 module.exports = app;

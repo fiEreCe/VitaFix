@@ -78,6 +78,7 @@ exports.create = async (req, res) => {
     }
 
     const rawText = String(input);
+    if (rawText.length > 50000) return sendError(res, publicError('INPUT_LIMIT_EXCEEDED', '简历最多 50,000 字符，请缩减后提交。'));
     const text = normalizeResumeText(rawText);
     stats.fileSize = Buffer.byteLength(rawText, 'utf8');
     stats.textLength = text.length;
@@ -185,6 +186,7 @@ exports.upload = async (req, res) => {
 
     // 2. 轻量规范化；保存后的 rawText 与模型使用的行号保持一致
     const rawText = normalizeResumeText(extracted);
+    if (rawText.length > 50000) return sendError(res, publicError('INPUT_LIMIT_EXCEEDED', '简历最多 50,000 字符，请缩减或拆分文件。'));
     stats.textLength = rawText.length;
     if (!rawText.trim()) {
       stats.errorCode = 'RESUME_TEXT_EMPTY';

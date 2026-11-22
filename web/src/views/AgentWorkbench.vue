@@ -1,5 +1,6 @@
 <template>
-  <AppPage title="证据驱动简历优化" description="确认事实，再决定如何表达" back @back="$router.back()">
+  <EvidenceWorkbench v-if="session?.schemaVersion === 2" :key="sessionId" :initial-session="session" />
+  <AppPage v-else title="证据驱动简历优化" description="确认事实，再决定如何表达" back @back="$router.back()">
     <StatusPanel v-if="loading" kind="loading" title="正在建立证据匹配…" message="正在加载优化任务与审核上下文。" />
     <StatusPanel
       v-else-if="notFound"
@@ -167,6 +168,7 @@ import { agentSessionApi } from '../api'
 import { clearAgentRecovery, readAgentRecovery, saveAgentRecovery } from '../utils/agentRecovery'
 import AgentEvidenceContext from '../components/agent/AgentEvidenceContext.vue'
 import AgentTaskNavigation from '../components/agent/AgentTaskNavigation.vue'
+import EvidenceWorkbench from '../components/agent/EvidenceWorkbench.vue'
 import AppPage from '../components/ui/AppPage.vue'
 import StatusPanel from '../components/ui/StatusPanel.vue'
 
@@ -439,6 +441,7 @@ async function load() {
     if (!isCurrent(id, token)) return
     applySession(value)
     loading.value = false
+    if (value.schemaVersion === 2) return
     if (value.state === 'draft') {
       void startSession({ auto: true })
       return

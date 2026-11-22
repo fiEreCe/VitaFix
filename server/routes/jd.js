@@ -6,7 +6,7 @@ const jdController = require('../controllers/jdController');
 // multer 配置 - 内存存储（不写磁盘）
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 }, // 最大10MB
+  limits: { fileSize: 20 * 1024 * 1024 }, // 最大20MB
 });
 
 router.post('/', jdController.create);

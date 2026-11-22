@@ -113,7 +113,7 @@ test('a saved supplement reaches the frozen snapshot, parsing, and evidence matc
   });
 
   const repository = inMemoryRepository();
-  const controller = createAgentSessionController({ repository });
+  const controller = createAgentSessionController({ repository, workbenchEnabled: false });
   const created = response();
   await controller.create({ userId: 'u1', body: { jdId: 'jd1', resumeId: 'resume1' } }, created);
   assert.equal(created.statusCode, 201);
@@ -164,7 +164,7 @@ test('a supplement owned by another user is not loaded into the session', async 
   });
 
   const repository = inMemoryRepository();
-  const controller = createAgentSessionController({ repository });
+  const controller = createAgentSessionController({ repository, workbenchEnabled: false });
   const created = response();
   await controller.create({ userId: 'u2', body: { jdId: 'jd1', resumeId: 'resume1' } }, created);
 

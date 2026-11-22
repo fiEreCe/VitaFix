@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const { SESSION_STATES, TASK_STATES, FACT_CONFIRMATIONS } = require('../domain/agent/contracts');
 
 const factSchema = new mongoose.Schema({
+  unitId: String, projectId: String, trustBasis: String,
   id: String, sourceText: String, action: String, context: String, contribution: String,
   method: String, result: String, quantity: String, quantityType: { type: String, enum: ['exact', 'estimated', 'unconfirmed'] }, confirmation: { type: String, enum: FACT_CONFIRMATIONS },
   // 用户确认来源：新会话显式记录；历史会话缺少该字段时按“来源未记录”展示，不做批量改写。
@@ -19,12 +20,22 @@ const taskSchema = new mongoose.Schema({
   pendingFactId: String, pendingBaseFactId: String, currentQuestion: String, questionTarget: String,
   pendingAnswer: String, lastAnswerAssessment: mongoose.Schema.Types.Mixed, initialText: String,
   riskAcknowledged: { type: Boolean, default: false },
+  taskVersion: Number, relation: String, relationReasonCode: String,
+  judgments: [mongoose.Schema.Types.Mixed], overallJudgment: mongoose.Schema.Types.Mixed,
+  retrieval: mongoose.Schema.Types.Mixed, selectedTargetUnitId: String, displayUnitIds: [String],
+  localFacts: [mongoose.Schema.Types.Mixed], questionHistory: [mongoose.Schema.Types.Mixed],
+  candidateVersions: [mongoose.Schema.Types.Mixed], selectedExpression: mongoose.Schema.Types.Mixed,
+  operation: mongoose.Schema.Types.Mixed, generationAttempts: Number, supplementationPaused: Boolean,
+  evaluationState: String, recommendedReason: String,
 }, { _id: false });
 const transitionSchema = new mongoose.Schema({ from: String, to: String, event: String, toolName: String, at: String }, { _id: false });
 const schema = new mongoose.Schema({
   userId: { type: String, required: true, index: true }, jdId: { type: mongoose.Schema.Types.ObjectId, ref: 'JD' },
   resumeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Resume' }, state: { type: String, enum: SESSION_STATES, default: 'draft' },
   currentStep: String, currentTaskId: String, inputSnapshot: mongoose.Schema.Types.Mixed,
+  schemaVersion: Number, workflowVersion: String, inputVersion: Number,
+  documentUnits: [mongoose.Schema.Types.Mixed], analysisProgress: mongoose.Schema.Types.Mixed,
+  analysisError: mongoose.Schema.Types.Mixed,
   analysisClaimToken: String, analysisClaimExpiresAt: Date,
   requirements: [mongoose.Schema.Types.Mixed], resumeFacts: [factSchema], matches: [mongoose.Schema.Types.Mixed],
   tasks: [taskSchema], transitions: [transitionSchema], handoff: mongoose.Schema.Types.Mixed,

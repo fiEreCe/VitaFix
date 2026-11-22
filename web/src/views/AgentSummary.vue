@@ -281,6 +281,7 @@ function verificationTone(status) {
 }
 
 function factConfirmationLabel(fact) {
+  if (fact?.confirmationSource === 'user_submission') return '用户提供的材料';
   const value = fact?.confirmation || ''
   // 旧会话缺少确认来源时按“历史记录”展示，不能冒充用户已确认。
   const legacy = fact?.confirmationSource !== 'user'

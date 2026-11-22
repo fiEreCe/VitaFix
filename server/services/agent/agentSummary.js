@@ -188,6 +188,24 @@ function buildValidation(latest, currentText) {
 }
 
 function buildTaskSummary(session, task) {
+  if (session.schemaVersion === 2) {
+    const selected = task.selectedExpression;
+    const target = (session.documentUnits || []).find(u => u.id === (selected?.targetUnitId || task.selectedTargetUnitId));
+    const facts = [...(session.resumeFacts || []), ...(task.localFacts || []).filter(f => !f.replaced)];
+    const requirement = (session.requirements || []).find(r => r.id === task.requirementId);
+    const completed = COMPLETED_TASK_STATES.has(task.state);
+    return { id: task.id, requirementId: task.requirementId, requirementText: requirement?.sourceText || '',
+      state: task.state, gapType: '', priority: 0, recommended: false, effectiveRounds: task.effectiveRounds || 0,
+      relation: task.relation, originalText: target?.sourceText || '', currentText: selected?.text || '',
+      candidateText: task.candidate?.text || '', expressionKind: selected ? 'adopted' : task.candidate ? 'candidate' : 'none',
+      adopted: Boolean(selected), completed, decisionPending: task.state === 'awaiting_user_decision',
+      verificationStatus: selected?.verification?.status || task.candidate?.verification?.status || 'not_generated',
+      risks: selected?.verification?.findings || task.candidate?.verification?.findings || [],
+      validation: null, factRefs: selected?.factRefs || task.candidate?.factRefs || [],
+      facts: facts.filter(f => (selected?.factRefs || task.candidate?.factRefs || []).includes(f.id)).map(f => ({ ...f, confirmationSource: 'user_submission', confirmation: 'submitted' })),
+      hasUsableExpression: Boolean(selected?.text || task.candidate?.text || target?.sourceText),
+    };
+  }
   const factsById = new Map(
     (Array.isArray(session.resumeFacts) ? session.resumeFacts : [])
       .filter((fact) => fact && typeof fact.id === 'string')

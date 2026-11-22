@@ -167,6 +167,12 @@ export const agentSessionApi = {
   decide(id, taskId, decision) { return request(`/agent-sessions/${id}/tasks/${taskId}/decision`, { method: 'POST', data: decision }) },
   returnControl(id, taskId, action, text = '') { return request(`/agent-sessions/${id}/tasks/${taskId}/return-control`, { method: 'POST', data: { action, text } }) },
   handoff(id) { return request(`/agent-sessions/${id}/handoff`) },
+  workbenchCommand(id, taskId, action, data = {}) {
+    return request(`/agent-sessions/${id}/tasks/${taskId}/${action}`, { method: 'POST', data })
+  },
+  editLocalFact(id, taskId, factId, text) {
+    return request(`/agent-sessions/${id}/tasks/${taskId}/local-facts/${factId}`, { method: 'PATCH', data: { text, manual: true, correction: true } })
+  },
 }
 
 // ==================== 历史记录 API ====================
