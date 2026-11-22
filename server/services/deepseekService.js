@@ -53,6 +53,7 @@ class DeepSeekService {
       temperature: options.temperature ?? 0.1,
       max_tokens: options.maxTokens || 4096,
     };
+    if (options.jsonMode) payload.response_format = { type: 'json_object' };
     const thinking = this._thinkingOption(options);
     if (thinking) payload.thinking = thinking;
     return payload;
@@ -163,7 +164,7 @@ class DeepSeekService {
   }
 
   async chatJSON(prompt, options = {}) {
-    const text = await this.chat(prompt, options);
+    const text = await this.chat(prompt, options, options.retries ?? 2);
     try {
       const jsonMatch = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/) || text.match(/\{[\s\S]*\}/);
       return JSON.parse((jsonMatch ? jsonMatch[1] || jsonMatch[0] : text).trim());

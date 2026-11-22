@@ -11,6 +11,7 @@ exports.create = async (req, res) => {
       return sendError(res, publicError('JD_TEXT_REQUIRED', 'JD 文本不能为空'));
     }
 
+    if (String(rawText).length > 50000) return sendError(res, publicError('INPUT_LIMIT_EXCEEDED', 'JD 最多 50,000 字符，请缩减后提交。'));
     // AI解析JD
     const parsed = await jdParser.parse(rawText);
 

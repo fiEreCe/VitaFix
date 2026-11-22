@@ -13,7 +13,7 @@ async function createWithInputs(value, save) {
     return save();
   });
 }
-function createRetentionService({ Analysis, AgentSession, JD, Resume, Supplement,
+function createRetentionService({ Analysis, AgentSession, JD, Resume, Supplement, EmbeddingCache,
   transaction = (fn) => mongoose.connection.transaction(fn), now = () => new Date() } = {}) {
   const tasks = [Analysis, AgentSession];
   async function referenced(field, id) {
@@ -50,6 +50,7 @@ function createRetentionService({ Analysis, AgentSession, JD, Resume, Supplement
       const record = await model.findOne({ _id: id, userId });
       if (!record) return { deleted: false };
       await model.deleteOne({ _id: id, userId });
+      if (type === 'agent' && EmbeddingCache) await EmbeddingCache.deleteMany({ sessionId: String(id), userId });
       await pruneInputs(record);
       return { deleted: true };
     });
@@ -57,6 +58,8 @@ function createRetentionService({ Analysis, AgentSession, JD, Resume, Supplement
   async function cleanup() {
     const time = now();
     const cutoff = new Date(time.getTime() - DAYS);
+    // TTL may have removed a session before its caches; clear these independently.
+    if (EmbeddingCache) await EmbeddingCache.deleteMany({ expiresAt: { $lte: time } });
     for (const [type, model, filter] of [
       ['analysis', Analysis, { createdAt: { $lte: cutoff } }],
       ['agent', AgentSession, { $or: [{ expiresAt: { $lte: time } }, { expiresAt: { $exists: false }, createdAt: { $lte: cutoff } }] }],
@@ -75,6 +78,6 @@ function createRetentionService({ Analysis, AgentSession, JD, Resume, Supplement
   return { remove, cleanup };
 }
 function service() {
-  return createRetentionService(Object.fromEntries(['Analysis', 'AgentSession', 'JD', 'Resume', 'Supplement'].map(name => [name, require(`../models/${name}`)])));
+  return createRetentionService(Object.fromEntries(['Analysis', 'AgentSession', 'JD', 'Resume', 'Supplement', 'EmbeddingCache'].map(name => [name, require(`../models/${name}`)])));
 }
 module.exports = { createRetentionService, createWithInputs, service, DAYS };

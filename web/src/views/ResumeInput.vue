@@ -152,6 +152,12 @@
 
       <!-- ============= 解析结果展示 ============= -->
       <div v-if="parsedResult" class="parsed-section">
+        <details class="block-card">
+          <summary>查看与纠正提取原文（可选）</summary>
+          <p>修改后请重新识别，再开始分析。</p>
+          <van-field v-model="resumeText" type="textarea" rows="8" autosize maxlength="50000" aria-label="纠正简历原文" />
+          <van-button :disabled="processing" @click="submitResume">保存纠正并重新识别</van-button>
+        </details>
         <div class="section-header">
           <span class="section-title">AI 识别结果</span>
           <span class="section-hint">请检查识别是否准确</span>
@@ -287,6 +293,7 @@ const resumeText = ref('')
 const submitting = ref(false)
 const parsedResult = ref(null)
 const currentResumeId = ref('')
+const identifiedText = ref('')
 
 // 文件上传状态
 const uploadedFile = ref(null)
@@ -355,7 +362,7 @@ function resetLayoutWarning() {
 }
 
 function canProceed() {
-  return !layoutWarning.value?.forced || layoutRiskAccepted.value
+  return resumeText.value === identifiedText.value && (!layoutWarning.value?.forced || layoutRiskAccepted.value)
 }
 
 function switchToPaste() {
@@ -393,6 +400,7 @@ async function uploadFile(file, { force = false } = {}) {
   try {
     const res = await resumeApi.upload(file, { force })
     resumeText.value = res.rawText
+    identifiedText.value = res.rawText
     parsedResult.value = res.parsed
     currentResumeId.value = res.id
     if (res.layoutWarning) {
@@ -439,6 +447,8 @@ async function submitResume() {
     const res = await resumeApi.create(text)
     currentResumeId.value = res.id
     parsedResult.value = res.parsed
+    identifiedText.value = res.rawText || text
+    resumeText.value = identifiedText.value
     showToast('识别成功，请核对结果')
   } catch (e) {
     const requestId = e.requestId ? `（请求ID: ${e.requestId}）` : ''
