@@ -149,13 +149,42 @@ class WorkbenchModels {
       aspectRelations,
     };
   }
+  async question(requirement, target, judgment, existingFacts) {
+    const missingAspects = (judgment.missingAspectIds || []).map(id => {
+      const aspect = (requirement.aspects || []).find(a => a.id === id);
+      return aspect ? { id, text: aspect.text } : null;
+    }).filter(Boolean);
+    const result = await this.call('answer', '只针对当前JD的关键缺口生成一个问题。优先问会改变证据判断或拟写主张的信息。不要求用户填完所有字段。问题必须具体、可回答，一次只问一个。不重复已有问题。如果所有关键信息已清楚或无更多可问，返回nextQuestion为空字符串。输出{nextQuestion,focusAspectId}。', {
+      requirement, target, judgment,
+      missingAspects,
+      existingQuestion: judgment.reason || '',
+      existingFacts: (existingFacts || []).map(f => ({ id: f.id, action: f.action || f.sourceText?.slice(0, 80) })),
+    });
+    return { nextQuestion: typeof result.nextQuestion === 'string' ? result.nextQuestion : '', focusAspectId: result.focusAspectId || null };
+  }
+  async assessAnswer(requirement, target, question, answer) {
+    const result = await this.call('answer', '只整理用户明确陈述，不补全任何未提及事实。区分relevant/partial/not_done/unknown/off_topic/contradictory。not_done保留否认对象，不扩大。返回{quality,sourceQuote,nextQuestion}，sourceQuote必须来自用户原回答；问题每次一个且仅针对当前JD关键缺口，不强迫填写数字或固定字段。', { requirement, target, question, answer });
+    requireValid(['relevant', 'partial', 'not_done', 'unknown', 'off_topic', 'contradictory'].includes(result.quality));
+    const sourceQuote = typeof result.sourceQuote === 'string' ? result.sourceQuote : '';
+    requireValid(!sourceQuote || answer.includes(sourceQuote) || quoteMatches(answer, sourceQuote));
+    return { ...result, sourceQuote };
+  }
   async revision(requirement, target, facts, judgment) {
-    const result = await this.call('revision', '只改写选定target的一个bullet，目标150个中文字符以内，保留项目、职责、估算、课程等限定。仅引用同项目事实写入正文，不借用其他项目结果。partial只写已知部分，transferable保留原场景。不可添加数字、因果、能力。输出{text,targetUnitId,factRefs:[],claims:[{text,factRefs:[]}],rationale,limitations:[]}。', { requirement, target, facts, judgment });
+    const result = await this.call('revision', '只改写选定target的一个bullet，目标150个中文字符以内。关键规则：1)保持与原文相同的职责级别——原文用"参与"则用"参与"，原文用"负责"则用"负责"，不得升级或降级职责；2)保留项目、估算、课程、团队等限定；3)仅引用同项目事实写入正文，不借用其他项目结果；4)partial只写已知部分，transferable保留原场景；5)不可添加数字、因果、能力。输出{text,targetUnitId,factRefs:[],claims:[{text,factRefs:[]}],rationale,limitations:[]}。', { requirement, target, facts, judgment });
     const ids = new Set(facts.map(f => f.id));
     requireValid(result.targetUnitId === target.id && typeof result.text === 'string' && result.text.trim() && Array.isArray(result.factRefs)
       && result.factRefs.length > 0 && result.factRefs.every(id => ids.has(id)) && Array.isArray(result.claims) && result.claims.length > 0
       && result.claims.every(c => c.text && Array.isArray(c.factRefs) && c.factRefs.length && c.factRefs.every(id => result.factRefs.includes(id))));
     return result;
+  }
+  async repair(requirement, target, facts, candidate, findings) {
+    const result = await this.call('revision', '根据审核发现的问题修复候选表达。只修改有问题的部分，保留正确的内容。不得引入新事实或扩大主张范围。如果问题不可修复（如缺少关键事实），返回原文并说明。输出{text,targetUnitId,factRefs:[],claims:[{text,factRefs:[]}],rationale,limitations:[]}。', {
+      requirement, target, facts, candidate, findings: findings.filter(f => f.type !== 'semantic_audit_unavailable'),
+    });
+    const ids = new Set(facts.map(f => f.id));
+    if (result.targetUnitId !== target.id || !typeof result.text === 'string' || !result.text.trim()) return null;
+    if (Array.isArray(result.factRefs) && result.factRefs.every(id => ids.has(id))) return result;
+    return null;
   }
 }
 module.exports = { WorkbenchModels, RELATIONS, requireValid };

@@ -75,29 +75,100 @@
             </section>
             <section class="panel">
               <h3>补充关键经历</h3>
-              <p>{{ task.supplementationPaused ? '自动追问已停止。你仍可主动补充，不会重新开启召回或追问额度。' : (task.currentQuestion || task.overallJudgment?.reason) }}</p>
+              <div v-if="task.currentQuestion && !task.supplementationPaused" class="question-context">
+                <p class="eyebrow">追问（{{ task.effectiveRounds || 0 }}/3）</p>
+                <p>{{ task.currentQuestion }}</p>
+                <p class="muted">针对「{{ target?.projectName || '当前选择' }}」的关键信息缺口</p>
+              </div>
+              <p v-else-if="task.supplementationPaused">{{ task.effectiveRounds >= 3 ? '追问次数已达上限。' : '自动追问已停止。' }}你仍可主动补充，不会重新开启召回或追问额度。</p>
               <p class="muted">补充针对选定原文所属项目；根据你的回答整理，可编辑，无需逐条确认。</p>
               <textarea v-model="answer" aria-label="补充经历" rows="3" :disabled="busy || !target" placeholder="说明你本人具体做了什么，保留团队、课程或估算等限定" />
-              <div class="actions"><button :disabled="busy || !answer.trim() || !target" @click="submitAnswer">{{ task.supplementationPaused ? '主动补充经历' : '提交补充' }}</button><button :disabled="busy" @click="command('answers', { action: 'pause' })">暂不补充</button></div>
-              <div v-if="!task.supplementationPaused" class="actions"><button :disabled="busy || !target" @click="command('answers', { answer: '没有做过' })">没有做过</button><button :disabled="busy || !target" @click="command('answers', { answer: '记不清' })">记不清</button></div>
-              <details v-for="fact in localFacts" :key="fact.id" class="local-fact"><summary>根据你的回答整理：{{ fact.sourceText }}</summary><textarea :value="fact.sourceText" :aria-label="`编辑补充 ${fact.id}`" @input="factEdits[fact.id] = $event.target.value" /><button :disabled="busy" @click="editFact(fact)">保存本任务修正</button></details>
+              <div class="actions">
+                <button :disabled="busy || !answer.trim() || !target" @click="submitAnswer">{{ task.supplementationPaused ? '主动补充经历' : '提交补充' }}</button>
+                <button :disabled="busy" @click="command('answers', { action: 'pause' })">暂不补充</button>
+              </div>
+              <div v-if="!task.supplementationPaused && target" class="actions">
+                <button :disabled="busy" @click="command('answers', { answer: '没有做过' })">没有做过</button>
+                <button :disabled="busy" @click="command('answers', { answer: '记不清' })">记不清</button>
+              </div>
+              <div v-if="localFacts.length" class="local-facts-list">
+                <p class="eyebrow">根据你的回答整理</p>
+                <details v-for="fact in localFacts" :key="fact.id" class="local-fact" open>
+                  <summary>{{ fact.isDenial ? '已确认没有做过' : '补充事实' }}：{{ fact.action?.slice(0, 50) || fact.sourceText.slice(0, 50) }}</summary>
+                  <p class="muted">原文：{{ fact.sourceText }}</p>
+                  <template v-if="!fact.isDenial">
+                    <label :for="`edit-${fact.id}`">编辑整理结果</label>
+                    <textarea :id="`edit-${fact.id}`" :value="factEdits[fact.id] ?? fact.sourceText" :aria-label="`编辑补充 ${fact.id}`" @input="factEdits[fact.id] = $event.target.value" rows="2" />
+                    <button :disabled="busy" @click="editFact(fact)">保存本任务修正</button>
+                  </template>
+                </details>
+              </div>
+              <details v-if="task.questionHistory?.length" class="answer-history">
+                <summary>查看追问历史（{{ task.questionHistory.length }} 轮）</summary>
+                <div v-for="(item, i) in task.questionHistory" :key="i" class="history-item">
+                  <p class="muted">第 {{ i + 1 }} 轮 · {{ qualityLabel(item.quality) }}</p>
+                  <p v-if="item.question">问：{{ item.question }}</p>
+                  <p>答：{{ item.answer }}</p>
+                </div>
+              </details>
             </section>
             <section class="panel">
               <h3>当前任务表达</h3>
               <p v-if="busy" role="status">正在处理，请稍候…</p>
               <p v-if="task.operation?.status === 'failed'" role="alert">{{ task.operation.error?.message }} <button @click="command('retry')">重试该步骤</button></p>
               <p v-if="operationExpired" role="alert">上次处理已中断。<button @click="command('retry')">恢复该步骤</button></p>
-              <div class="actions"><button class="primary" :disabled="busy || !canGenerate" @click="command('generate')">生成候选表达</button><button :disabled="busy || !target" @click="decide('keep_original')">保持原文</button><button :disabled="busy" @click="decide('skipped')">跳过此要求</button></div>
+              <div class="actions">
+                <button class="primary" :disabled="busy || !canGenerate" @click="command('generate')">
+                  {{ task.generationAttempts ? `重新生成（${task.generationAttempts}/3）` : '生成候选表达' }}
+                </button>
+                <button :disabled="busy || !target" @click="decide('keep_original')">保持原文</button>
+                <button :disabled="busy" @click="decide('skipped')">跳过此要求</button>
+              </div>
               <p v-if="!canGenerate" class="muted">{{ target ? '请选择有明确支持的经历或补充关键事实；已用完生成次数时可编辑现有表达。' : '先选择一条需要修改的原文。' }}</p>
               <template v-if="task.candidate">
-                <blockquote class="candidate">{{ task.candidate.text }}</blockquote><p>{{ verificationLabel(task.candidate.verification?.status) }} · {{ task.candidate.rationale }}</p>
-                <p v-for="(finding, i) in task.candidate.verification?.findings" :key="i" class="muted">{{ finding.message || finding.type }}</p>
-                <p v-for="limitation in task.candidate.limitations" :key="limitation" class="muted">{{ limitation }}</p>
-                <details><summary>查看事实来源与改动依据</summary><p v-for="fact in candidateFacts" :key="fact.id">{{ fact.sourceText }}</p><p v-for="(claim, i) in task.candidate.claims" :key="i">{{ claim.text }}（{{ claim.factRefs.join('、') }}）</p></details>
-                <div class="actions"><button class="primary" :disabled="busy || !adoptable || editing" @click="decide('accepted')">采用这条表达</button><button :disabled="busy" @click="beginEdit">编辑后检查</button><button :disabled="busy" @click="decide('rejected')">拒绝候选</button></div>
+                <div class="candidate-card" :class="`verification-${task.candidate.verification?.status}`">
+                  <blockquote class="candidate">{{ task.candidate.text }}</blockquote>
+                  <div class="verification-status">
+                    <span class="status-badge" :data-status="task.candidate.verification?.status">{{ verificationLabel(task.candidate.verification?.status) }}</span>
+                    <span v-if="task.candidate.contentSource === 'user_edited'" class="muted">个人编辑</span>
+                  </div>
+                  <p v-if="task.candidate.rationale" class="muted">改动依据：{{ task.candidate.rationale }}</p>
+                  <ul v-if="task.candidate.verification?.findings?.length" class="findings-list">
+                    <li v-for="(finding, i) in task.candidate.verification.findings" :key="i">{{ finding.message || finding.type }}</li>
+                  </ul>
+                  <ul v-if="task.candidate.limitations?.length" class="limitations-list">
+                    <li v-for="limitation in task.candidate.limitations" :key="limitation">{{ limitation }}</li>
+                  </ul>
+                </div>
+                <details v-if="task.candidate.claims?.length"><summary>查看事实来源与主张引用</summary>
+                  <div v-for="(claim, i) in task.candidate.claims" :key="i" class="claim-item">
+                    <p>「{{ claim.text }}」</p>
+                    <p class="muted">依据：{{ claim.factRefs.map(ref => candidateFactText(ref)).filter(Boolean).join('；') || '未找到引用事实' }}</p>
+                  </div>
+                </details>
+                <div class="actions">
+                  <button class="primary" :disabled="busy || !adoptable || editing" @click="decide('accepted')">采用这条表达</button>
+                  <button :disabled="busy" @click="beginEdit">编辑后检查</button>
+                  <button :disabled="busy" @click="decide('rejected')">拒绝候选</button>
+                </div>
+                <p v-if="!adoptable && task.candidate.verification?.status === 'blocked'" class="muted warning-text">当前候选存在无依据主张，不可直接采用。请编辑修正或重新生成。</p>
+                <p v-if="!adoptable && task.candidate.verification?.status === 'unavailable'" class="muted">审核未完成，无法确认安全性。可重试或手动编辑。</p>
               </template>
-              <div v-if="editing" class="editor"><label for="expression-edit">编辑候选（新文本需重新检查）</label><textarea id="expression-edit" v-model="editedText" rows="4" /><div class="actions"><button :disabled="busy || !editedText.trim()" @click="checkEdit">检查编辑文本</button><button @click="editing = false">取消编辑</button></div></div>
-              <div v-if="task.selectedExpression" class="selected-expression"><h4>{{ task.selectedExpression.contentSource === 'original' ? '已保持原文' : '已采用表达' }}</h4><p class="copyable">{{ task.selectedExpression.text }}</p><button @click="copy(task.selectedExpression.text)">复制当前表达</button><p class="muted">此结果仅保存到当前要求，不回写原简历。</p></div>
+              <div v-if="editing" class="editor">
+                <label for="expression-edit">编辑候选（新文本需重新检查）</label>
+                <textarea id="expression-edit" v-model="editedText" rows="4" />
+                <div class="actions">
+                  <button :disabled="busy || !editedText.trim()" @click="checkEdit">检查编辑文本</button>
+                  <button @click="editing = false">取消编辑</button>
+                </div>
+              </div>
+              <div v-if="task.selectedExpression" class="selected-expression">
+                <h4>{{ task.selectedExpression.contentSource === 'original' ? '已保持原文' : '已采用表达' }}</h4>
+                <p v-if="task.selectedExpression.contentSource === 'user_edited' && task.selectedExpression.verification?.status !== 'passed'" class="muted warning-text">个人编辑，未通过事实审核</p>
+                <p class="copyable">{{ task.selectedExpression.text }}</p>
+                <button @click="copy(task.selectedExpression.text)">复制当前表达</button>
+                <p class="muted">此结果仅保存到当前要求，不回写原简历。</p>
+              </div>
               <p v-if="copyHint" role="status">{{ copyHint }}</p>
             </section>
           </section>
@@ -147,10 +218,18 @@ const finishedCount = computed(() => Array.isArray(session.value.tasks)
 const task = computed(() => session.value.tasks.find(t => t.id === selectedId.value) || session.value.tasks[0])
 const operationExpired = computed(() => task.value?.operation?.status === 'running' && new Date(task.value.operation.expiresAt) <= new Date())
 const busy = computed(() => sending.value || (task.value?.operation?.status === 'running' && !operationExpired.value))
-const done = t => ['accepted', 'rejected', 'skipped', 'ready_for_reevaluation'].includes(t.state)
+const done = t => ['accepted', 'rejected', 'skipped', 'ready_for_reevaluation', 'completed_with_risk'].includes(t.state)
 const completedCount = computed(() => session.value.tasks.filter(done).length)
+const allTasksDone = computed(() => Array.isArray(session.value.tasks) && session.value.tasks.length > 0 && session.value.tasks.every(done))
 const labels = { direct: '✓ 直接支持', partial: '◐ 部分支持', transferable: '↗ 可迁移支持', pending: '? 待确认', none_or_conflict: '— 无支持或存在冲突' }
 const label = relation => labels[relation] || '处理中'
+const qualityLabels = { relevant: '提供了相关信息', partial: '提供了部分信息', not_done: '明确没有做过', unknown: '不清楚/记不清', off_topic: '回答不相关', contradictory: '与已有材料冲突' }
+const qualityLabel = q => qualityLabels[q] || q
+const candidateFactText = refId => {
+  const allFacts = [...session.value.documentUnits.map(u => ({ ...u, id: `fact-${u.id}` })), ...localFacts.value]
+  const fact = allFacts.find(f => f.id === refId)
+  return fact ? (fact.action || fact.sourceText?.slice(0, 60)) : refId
+}
 const requirement = t => session.value.requirements.find(r => r.id === t.requirementId) || {}
 const localFacts = computed(() => task.value?.localFacts?.filter(f => !f.replaced) || [])
 const units = computed(() => [...session.value.documentUnits, ...localFacts.value.map(f => ({ ...f, projectName: '本任务补充', id: f.id }))])
@@ -200,14 +279,15 @@ async function start() {
 }
 async function poll() {
   await refresh()
-  if (!disposed) timer = setTimeout(poll, analyzing.value || session.value.tasks.some(t => t.operation?.status === 'running') ? 2000 : 5000)
+  const shouldContinue = !disposed && !allTasksDone.value && (analyzing.value || failed.value || session.value.tasks.some(t => t.operation?.status === 'running'))
+  if (shouldContinue) timer = setTimeout(poll, analyzing.value || session.value.tasks.some(t => t.operation?.status === 'running') ? 2000 : 5000)
 }
 async function command(action, data = {}) {
   if (busy.value) return
   sending.value = true; error.value = ''
   try {
     await agentSessionApi.workbenchCommand(id, task.value.id, action, data); await refresh()
-    if (!disposed) { clearTimeout(timer); timer = setTimeout(poll, 1000) }
+    if (!disposed && !allTasksDone.value) { clearTimeout(timer); timer = setTimeout(poll, 1000) }
   } catch (e) { error.value = e.message } finally { sending.value = false }
 }
 async function submitAnswer() { await command('answers', { answer: answer.value, manual: task.value.supplementationPaused }); if (!error.value) answer.value = '' }
@@ -222,6 +302,14 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer) })
 
 <style scoped>
 .workbench-content{width:100%;max-width:1380px;margin:0 auto;padding:20px;box-sizing:border-box}.toolbar,.evidence-heading,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.toolbar{margin-bottom:18px}.toolbar p{margin:0}.workspace{display:grid;grid-template-columns:minmax(260px,360px) minmax(0,1fr);gap:24px;align-items:start}.requirements{display:grid;gap:12px}.requirement-card{display:grid;gap:10px;text-align:left;width:100%;padding:20px;background:var(--surface-content,#fff);border:1px solid var(--border-subtle,#ddd);border-radius:16px;color:inherit;cursor:pointer;min-width:0}.requirement-card.selected{border-color:var(--color-primary,#1989fa);box-shadow:0 0 0 1px var(--color-primary,#1989fa)}.requirement-card strong{font-size:15px;line-height:1.6}.preview{font-size:12px;line-height:1.6;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.eyebrow{font-size:12px;color:var(--text-secondary,#777);margin:0 0 8px}.card-action{font-size:12px;color:#1769b5}.detail{display:grid;gap:16px;min-width:0}.panel{padding:24px;background:var(--surface-content,#fff);border:1px solid var(--border-subtle,#e5e7eb);border-radius:18px;min-width:0}.panel h2{font-size:20px;line-height:1.55;margin:0 0 14px}.panel h3{font-size:16px;margin:0 0 14px}.panel p{line-height:1.7}.relation{display:inline-flex;justify-self:start;align-items:center;font-size:12px;line-height:1.5;padding:4px 9px;border-radius:6px;background:#f1f2f5;color:#596273}.relation[data-relation=direct]{background:#e8f7ec;color:#237c43}.relation[data-relation=partial]{background:#fff4de;color:#8a5e08}.relation[data-relation=transferable]{background:#edf0ff;color:#5555aa}.relation[data-relation=pending]{background:#eaf4ff;color:#286da0}.muted{color:var(--text-secondary,#6b7280);font-size:13px}.evidence{padding:16px 0;border-bottom:1px solid var(--border-subtle,#e5e7eb)}.evidence:last-child{border-bottom:0}blockquote{white-space:pre-wrap;margin:12px 0;padding:12px 16px;background:var(--surface-subtle,#f7f8fa);border-left:3px solid #c4cddd;font-size:14px;line-height:1.8;overflow-wrap:anywhere}button,select,textarea{font:inherit}button:not(.requirement-card){min-height:40px;padding:9px 14px;border:1px solid var(--border-subtle,#ddd);border-radius:9px;background:var(--surface-content,#fff);color:inherit;cursor:pointer}button.primary{background:#1769b5;color:white;border-color:#1769b5}button:disabled{opacity:.45;cursor:default}button:focus-visible,summary:focus-visible{outline:2px solid #1769b5;outline-offset:3px}textarea,select{width:100%;box-sizing:border-box;border:1px solid var(--border-subtle,#ccd1d8);border-radius:9px;padding:12px;background:var(--surface-content,#fff);color:inherit;font-size:14px;line-height:1.6;min-width:0}textarea{resize:vertical}select{margin:8px 0;white-space:normal}label{font-size:13px}.actions{justify-content:flex-start;margin-top:12px}.manual-selection,.local-fact{margin-top:18px}summary{cursor:pointer;font-size:13px;line-height:1.7}.check-row{display:flex;gap:9px;align-items:flex-start;padding:10px 0;line-height:1.6}.check-row input{flex-shrink:0;margin-top:5px}.error-banner{padding:12px;background:#fff3e6;color:#8a4d09;border-radius:10px}.stages{padding-left:22px;color:#777;line-height:2}.stages .current{color:#1769b5;font-weight:600}.selected-expression{margin-top:20px;padding:16px;background:#eef8f1;border-radius:12px}.copyable{user-select:text;white-space:pre-wrap;overflow-wrap:anywhere}.editor{margin-top:16px}.candidate{font-size:16px}.retrieval-note{border-top:1px solid var(--border-subtle,#eee);padding-top:12px}
+.question-context{padding:12px 16px;background:#f0f7ff;border-radius:10px;margin-bottom:12px;border-left:3px solid #1989fa}.question-context p{margin:4px 0}
+.local-facts-list{margin-top:16px;padding-top:12px;border-top:1px solid var(--border-subtle,#eee)}.local-fact{padding:12px;background:var(--surface-subtle,#f9fafb);border-radius:8px;margin-bottom:8px}.local-fact p{margin:6px 0}.local-fact textarea{margin:8px 0}
+.answer-history{margin-top:16px}.history-item{padding:10px 0;border-bottom:1px solid var(--border-subtle,#eee)}.history-item:last-child{border-bottom:0}
+.candidate-card{padding:16px;border-radius:12px;margin:12px 0;border:1px solid var(--border-subtle,#e5e7eb)}.candidate-card.verification-passed{border-color:#237c43;background:#f8fdf9}.candidate-card.verification-warning{border-color:#8a5e08;background:#fffbf5}.candidate-card.verification-blocked{border-color:#c53030;background:#fff8f8}.candidate-card.verification-unavailable{border-color:#6b7280;background:#f9fafb}
+.verification-status{display:flex;align-items:center;gap:8px;margin:8px 0}.status-badge{display:inline-flex;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:500}.status-badge[data-status=passed]{background:#e8f7ec;color:#237c43}.status-badge[data-status=warning]{background:#fff4de;color:#8a5e08}.status-badge[data-status=blocked]{background:#fee;color:#c53030}.status-badge[data-status=unavailable]{background:#f1f2f5;color:#596273}
+.findings-list,.limitations-list{margin:8px 0;padding-left:20px;font-size:13px}.findings-list li{color:#c53030;margin:4px 0}.limitations-list li{color:var(--text-secondary,#6b7280);margin:4px 0}
+.claim-item{padding:8px 0;border-bottom:1px solid var(--border-subtle,#eee)}.claim-item:last-child{border-bottom:0}
+.warning-text{color:#c53030;font-weight:500}
 @media(max-width:899px){.workspace{grid-template-columns:1fr}.workbench-content{padding:12px}.requirements{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}.panel{padding:18px}.detail{scroll-margin-top:20px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 </style>

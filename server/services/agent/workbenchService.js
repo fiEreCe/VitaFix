@@ -100,7 +100,7 @@ class WorkbenchService {
       if (!session.requirements?.length) { session.requirements = await this.models.requirements(session.inputSnapshot.jdText); await save(); }
       if (!session.tasks?.length) {
         session.tasks = session.requirements.map((r, i) => ({ id: `task-${i + 1}`, requirementId: r.id, taskVersion: 1,
-          state: 'pending', effectiveRounds: 0, clarificationUsed: false, localFacts: [], questionHistory: [], generationAttempts: 0,
+          state: 'pending', effectiveRounds: 0, clarificationUsed: false, localFacts: [], questionHistory: [], generationAttempts: 0, repairAttempts: 0,
           judgments: [], candidateVersions: [], validationRecords: [], factIds: [], evaluationState: 'pending',
           retrieval: { round1: { status: 'not_started' }, round2: { status: 'not_started' } } }));
         await save();
@@ -268,30 +268,65 @@ class WorkbenchService {
     return target;
   }
   async supplement(session, task, requirement, data, kind) {
-    if (data.action === 'pause') { task.supplementationPaused = true; return; }
+    if (data.action === 'pause') { task.supplementationPaused = true; task.currentQuestion = ''; return; }
     const answer = String(data.answer || data.text || '').trim();
     if (!answer) throw Error('ANSWER_REQUIRED');
     const previous = kind === 'local-fact' ? task.localFacts.find(f => f.id === data.factId && !f.replaced) : null;
     if (kind === 'local-fact' && !previous) throw Error('INVALID_EVIDENCE_REF');
     const target = previous ? session.documentUnits.find(u => u.id === previous.unitId) : this.target(session, task);
     if (!target) throw Error('INVALID_EVIDENCE_REF');
-    const assessment = await this.models.call('answer', '只整理用户明确陈述，不补全任何未提及事实。区分relevant/partial/not_done/unknown/off_topic/contradictory。not_done保留否认对象，不扩大。返回{quality,sourceQuote,nextQuestion}，sourceQuote必须来自用户原回答；问题每次一个且仅针对当前JD关键缺口，不强迫填写数字或固定字段。', { requirement, target, question: task.overallJudgment.reason, answer });
-    requireValid(['relevant', 'partial', 'not_done', 'unknown', 'off_topic', 'contradictory'].includes(assessment.quality));
-    task.questionHistory.push({ answer, quality: assessment.quality, at: new Date().toISOString() });
-    if (['relevant', 'partial', 'unknown', 'not_done'].includes(assessment.quality) && !data.manual) task.effectiveRounds = Math.min(3, task.effectiveRounds + 1);
-    if (assessment.quality === 'off_topic') {
-      task.currentQuestion = task.clarificationUsed ? '' : assessment.nextQuestion;
-      task.supplementationPaused = Boolean(task.clarificationUsed); task.clarificationUsed = true; return;
+    const currentQuestion = task.currentQuestion || task.overallJudgment?.reason || '';
+    const assessment = await this.models.assessAnswer(requirement, target, currentQuestion, answer);
+    task.questionHistory.push({ question: currentQuestion, answer, quality: assessment.quality, at: new Date().toISOString() });
+    if (['relevant', 'partial', 'unknown', 'not_done'].includes(assessment.quality) && !data.manual) {
+      task.effectiveRounds = Math.min(3, task.effectiveRounds + 1);
     }
-    if (assessment.quality === 'unknown') { task.supplementationPaused = true; return; }
-    if (assessment.quality === 'contradictory' && !data.correction) { task.currentQuestion = assessment.nextQuestion || '这与已有材料有不同，请明确本任务应使用哪项事实。'; return; }
-    requireValid(typeof assessment.sourceQuote === 'string' && assessment.sourceQuote.length > 0 && answer.includes(assessment.sourceQuote));
+    if (assessment.quality === 'off_topic') {
+      if (task.clarificationUsed) {
+        task.supplementationPaused = true;
+        task.currentQuestion = '';
+      } else {
+        task.clarificationUsed = true;
+        task.currentQuestion = assessment.nextQuestion || '你的回答与当前要求不太相关，请说明你在这方面的具体经历。';
+      }
+      return;
+    }
+    if (assessment.quality === 'unknown') {
+      task.supplementationPaused = true;
+      task.currentQuestion = '';
+      return;
+    }
+    if (assessment.quality === 'not_done') {
+      task.localFacts.push({
+        id: `local-${crypto.randomUUID()}`, unitId: target.id, projectId: target.projectId,
+        sourceText: answer, action: assessment.sourceQuote || answer,
+        context: target.projectName, contribution: target.roleText,
+        source: 'supplement', trustBasis: 'user_submission', scope: 'task',
+        quality: 'not_done', replacesFactId: null, isDenial: true,
+      });
+      task.supplementationPaused = true;
+      task.currentQuestion = '';
+      task.overallJudgment = await this.overall(requirement, task.judgments, session.documentUnits);
+      updatePresentation(task);
+      return;
+    }
+    if (assessment.quality === 'contradictory' && !data.correction) {
+      task.currentQuestion = assessment.nextQuestion || `这与已有材料「${target.sourceText.slice(0, 40)}」有不同，请明确本任务应使用哪项事实。`;
+      return;
+    }
     if (previous) previous.replaced = true;
-    task.localFacts.push({ id: `local-${crypto.randomUUID()}`, unitId: target.id, projectId: target.projectId, sourceText: answer,
-      action: assessment.sourceQuote, context: target.projectName, contribution: target.roleText, source: data.correction ? 'correction' : 'supplement',
-      trustBasis: 'user_submission', scope: 'task', quality: assessment.quality, replacesFactId: previous?.id || null });
-    const overlay = task.localFacts.filter(f => !f.replaced).map(f => ({ id: f.id, projectId: f.projectId, projectName: f.context,
-      sourceText: f.sourceText, contextText: session.documentUnits.find(u => u.id === f.unitId)?.contextText || f.context }));
+    task.localFacts.push({
+      id: `local-${crypto.randomUUID()}`, unitId: target.id, projectId: target.projectId,
+      sourceText: answer, action: assessment.sourceQuote || answer,
+      context: target.projectName, contribution: target.roleText,
+      source: data.correction ? 'correction' : 'supplement',
+      trustBasis: 'user_submission', scope: 'task', quality: assessment.quality,
+      replacesFactId: previous?.id || null,
+    });
+    const overlay = task.localFacts.filter(f => !f.replaced && !f.isDenial).map(f => ({
+      id: f.id, projectId: f.projectId, projectName: f.context,
+      sourceText: f.sourceText, contextText: session.documentUnits.find(u => u.id === f.unitId)?.contextText || f.context,
+    }));
     const judgments = [];
     for (const group of batches(overlay)) {
       const items = await this.models.judge(requirement, group);
@@ -304,13 +339,18 @@ class WorkbenchService {
       task.candidate.verification = { status: 'unavailable', findings: [{ type: 'evidence_updated', message: '事实依据已更新，请编辑后重新检查或重新生成。' }] };
       if (!task.selectedExpression) task.state = 'pending';
     }
-    task.currentQuestion = assessment.nextQuestion || '';
-    if (assessment.quality === 'not_done' || task.effectiveRounds >= 3) { task.supplementationPaused = true; task.currentQuestion = ''; }
-    // Supplementation is judgment only: neither retrieval round is mutated here.
+    if (task.effectiveRounds >= 3) {
+      task.supplementationPaused = true;
+      task.currentQuestion = '';
+    } else {
+      const q = await this.models.question(requirement, target, task.overallJudgment, task.localFacts.filter(f => !f.replaced));
+      task.currentQuestion = q.nextQuestion || '';
+      if (!task.currentQuestion) task.supplementationPaused = true;
+    }
   }
   async generate(session, task, requirement, data, kind) {
     const target = this.target(session, task);
-    const allFacts = [...session.documentUnits.map(unitFact), ...task.localFacts.filter(f => !f.replaced)];
+    const allFacts = [...session.documentUnits.map(unitFact), ...task.localFacts.filter(f => !f.replaced && !f.isDenial)];
     const facts = allFacts.filter(f => f.projectId === target.projectId);
     if (kind === 'generate') {
       if (task.generationAttempts >= 3) throw publicError('GENERATION_LIMIT_REACHED', '本任务已生成三次，可以编辑现有表达或保持原文。');
@@ -318,16 +358,27 @@ class WorkbenchService {
         && facts.some(f => f.unitId === j.unitId || f.id === j.unitId));
       if (!relevant) throw publicError('GENERATION_NOT_ALLOWED', '当前项目尚无足够支持事实，请补充关键经历或改选证据。');
       task.generationAttempts += 1;
-      task.candidate = { ...await this.models.revision(requirement, target, facts, task.overallJudgment), id: crypto.randomUUID(), contentSource: 'ai_generated' };
+      let candidate = { ...await this.models.revision(requirement, target, facts, task.overallJudgment), id: crypto.randomUUID(), contentSource: 'ai_generated' };
+      let verification = await this.audit.verifyRevision({ candidate, facts: facts.filter(f => candidate.factRefs.includes(f.id)).map(f => ({ ...f, confirmation: 'confirmed' })), requirement });
+      if (verification.status === 'blocked' && (task.repairAttempts || 0) < 1) {
+        task.repairAttempts = (task.repairAttempts || 0) + 1;
+        const repaired = await this.models.repair(requirement, target, facts, candidate, verification.findings);
+        if (repaired) {
+          candidate = { ...repaired, id: crypto.randomUUID(), contentSource: 'ai_generated' };
+          verification = await this.audit.verifyRevision({ candidate, facts: facts.filter(f => candidate.factRefs.includes(f.id)).map(f => ({ ...f, confirmation: 'confirmed' })), requirement });
+        }
+      }
+      task.candidate = { ...candidate, verification };
     } else {
       if (!String(data.text || '').trim()) throw Error('TEXT_REQUIRED');
       task.candidate = { text: data.text.trim(), targetUnitId: target.id, id: crypto.randomUUID(), factRefs: facts.map(f => f.id), contentSource: 'user_edited' };
+      const verification = await this.audit.verifyRevision({ candidate: task.candidate, facts: facts.filter(f => task.candidate.factRefs.includes(f.id)).map(f => ({ ...f, confirmation: 'confirmed' })), requirement });
+      task.candidate.verification = verification;
     }
-    // Legacy audit adapter describes eligibility; stored facts keep user_submission provenance.
-    task.candidate.verification = await this.audit.verifyRevision({ candidate: task.candidate, facts: facts.filter(f => task.candidate.factRefs.includes(f.id)).map(f => ({ ...f, confirmation: 'confirmed' })), requirement });
     task.candidateVersions.push(structuredClone(task.candidate));
     task.initialText = target.sourceText;
-    task.state = ['passed', 'warning'].includes(task.candidate.verification.status) ? 'awaiting_user_decision' : 'verification_failed';
+    const status = task.candidate.verification.status;
+    task.state = ['passed', 'warning'].includes(status) ? 'awaiting_user_decision' : status === 'unavailable' ? 'verification_failed' : 'generation_failed';
   }
 }
 module.exports = { WorkbenchService, updatePresentation, DONE };

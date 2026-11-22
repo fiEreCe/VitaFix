@@ -65,7 +65,7 @@ function findingsFor(text, facts) {
   const hasEstimateQualifier = /\u7ea6|\u5927\u7ea6|\u4f30\u7b97/.test(text);
   if (usedNumbers.some((number) => estimatedNumbers.has(number))) findings.push({ type: hasEstimateQualifier ? 'estimated_number' : 'unqualified_estimate' });
   if (facts.some((fact) => matches(factSource(fact), TEAM_ATTRIBUTION)) && matches(text, RESPONSIBILITY_EXPANSION)) findings.push({ type: 'attribution_expansion' });
-  else if (facts.some((fact) => matches(factSource(fact), PARTICIPATION)) && matches(text, RESPONSIBILITY_EXPANSION)) findings.push({ type: 'responsibility_expansion' });
+  else if (facts.some((fact) => matches(factSource(fact), PARTICIPATION)) && matches(text, RESPONSIBILITY_EXPANSION) && !facts.some((fact) => matches(factSource(fact), RESPONSIBILITY_EXPANSION))) findings.push({ type: 'responsibility_expansion' });
   if (matches(text, /\u4e0a\u7ebf|\u5546\u4e1a\u9879\u76ee/) && !matches(source, /\u4e0a\u7ebf|\u5546\u4e1a/)) findings.push({ type: 'project_status_expansion' });
   if (matches(text, /\u8bc1\u4e66|\u8ba4\u8bc1/) && !matches(source, /\u8bc1\u4e66|\u8ba4\u8bc1/)) findings.push({ type: 'credential_fabrication' });
   const skills = String(text).match(/\b(?:Python|Java|Go|React|Vue|SQL|Docker|Kubernetes)\b/gi) || [];
