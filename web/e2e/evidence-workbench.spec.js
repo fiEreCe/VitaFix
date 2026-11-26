@@ -166,3 +166,68 @@ test('degraded judgment still completes; expired lease reuses completed batches'
   expect(after).toBe(before)
   expect(session.tasks[0].retrieval.round1.operationId).toBe(operationId)
 })
+
+test('three-column layout: long requirement, seven evidence, sticky actions; open → evidence → optimize → back', async ({ page, request }, testInfo) => {
+  const longRequirement = '开展用户研究，深入客户业务场域挖掘真实痛点，独立完成需求拆解、优先级排序与产品方案设计，输出高质量的PRD及原型，并持续跟进版本交付与跨团队协同，确保需求链路闭环。'
+  const jd = [longRequirement, '运用数据分析', '组织需求评审', '完成容量规划', '管理供应链采购'].join('\n')
+  const bullets = ['访谈同学并整理预约失败反馈', '访谈食堂商户记录排队痛点', '访谈图书馆管理员整理借阅诉求', '访谈社团负责人收集活动报名问题', '访谈校医院护士整理挂号反馈', '访谈宿舍管理员记录报修流程', '访谈体育部整理场地预约诉求', '维护项目文档', '绘制预约流程']
+  const resumeText = `项目经历\n校园预约系统\n${bullets.map(t => `- ${t}`).join('\n')}`
+  const { id, session } = await create(request, jd, resumeText)
+  expect(session.tasks[0].relation).toBe('partial')
+  expect(session.tasks[0].judgments.filter(j => j.relation === 'partial')).toHaveLength(7)
+
+  await page.goto('/#/history')
+  await page.goto(`/#/agent/${id}`)
+  await expect(page.locator('.requirement-card')).toHaveCount(5)
+  await expect(page.locator('.conclusion-strip')).toContainText('当前选中：要求 1')
+  await expect(page.locator('.conclusion-strip')).toContainText('部分支持')
+  await expect(page.locator('.evidence')).toHaveCount(3)
+  await expect(page.getByRole('button', { name: '查看其他相关经历（4）', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '生成候选表达', exact: true })).toBeDisabled()
+  await expect(page.locator('.detail-actions')).toContainText('先选择一条需要修改的原文。')
+
+  const columns = () => page.locator('.workspace').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length)
+  if (testInfo.project.name === 'desktop') {
+    expect(await columns()).toBe(3)
+    await expect(page.locator('.toolbar')).toContainText('共 5 条岗位要求 · 0 条已处理')
+    const fits = await page.locator('.basis-card h2').evaluate(el => {
+      const owner = el.closest('.detail-middle').getBoundingClientRect()
+      const box = el.getBoundingClientRect()
+      return box.left >= owner.left - 1 && box.right <= owner.right + 1 && el.scrollWidth <= el.clientWidth + 1
+    })
+    expect(fits).toBeTruthy()
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+    const generateBox = await page.getByRole('button', { name: '生成候选表达', exact: true }).boundingBox()
+    expect(generateBox.y + generateBox.height).toBeLessThanOrEqual(1000)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.screenshot({ path: 'e2e/screenshots/workbench-layout-desktop-1440.png', fullPage: true })
+    await page.setViewportSize({ width: 1024, height: 900 })
+    expect(await columns()).toBe(2)
+    await page.screenshot({ path: 'e2e/screenshots/workbench-layout-tablet-1024.png', fullPage: true })
+    await page.setViewportSize({ width: 390, height: 844 })
+    expect(await columns()).toBe(1)
+    await page.screenshot({ path: 'e2e/screenshots/workbench-layout-phone-390.png', fullPage: true })
+    await page.setViewportSize({ width: 1440, height: 1000 })
+  } else {
+    expect(await columns()).toBe(1)
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+
+  await expect(page.locator('.evidence').first().locator('blockquote')).toBeVisible()
+  await page.locator('.evidence-toggle').nth(1).click()
+  await expect(page.locator('.evidence').nth(1).locator('blockquote')).toBeVisible()
+  await page.locator('.evidence').first().getByText('查看原文位置', { exact: true }).click()
+  await expect(page.locator('.evidence').first().getByText('字符', { exact: false }).first()).toBeVisible()
+  await page.getByRole('button', { name: '查看其他相关经历（4）', exact: true }).click()
+  await expect(page.locator('.evidence')).toHaveCount(7)
+
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/select') && r.request().method() === 'POST'), page.locator('#target-unit').selectOption('unit-1')])
+  await taskSettled(request, id)
+  await expect(page.getByRole('button', { name: '生成候选表达', exact: true })).toBeEnabled()
+  await press(page, '生成候选表达')
+  await taskSettled(request, id)
+  await expect(page.locator('.candidate-card')).toBeVisible()
+
+  await page.getByRole('button', { name: '返回上一页' }).click()
+  await expect(page).toHaveURL(/#\/history/)
+})

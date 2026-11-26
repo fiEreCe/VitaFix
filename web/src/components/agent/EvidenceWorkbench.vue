@@ -1,5 +1,11 @@
 <template>
   <AppPage title="证据匹配工作台" description="看清经历依据，逐条完善岗位表达" back @back="router.back()">
+    <template #actions>
+      <div v-if="!analyzing && !failed" class="toolbar">
+        <p>共 {{ session.tasks.length }} 条岗位要求 · {{ completedCount }} 条已处理</p>
+        <RouterLink :to="`/agent/${id}/summary`">查看结果汇总 →</RouterLink>
+      </div>
+    </template>
     <div class="workbench-content">
       <p v-if="error" role="alert" class="error-banner">{{ error }} <button @click="refresh">重新加载</button></p>
       <section v-if="analyzing || failed" class="panel progress" aria-live="polite">
@@ -21,41 +27,57 @@
         </template>
       </section>
       <template v-else>
-        <div class="toolbar"><p>共 {{ session.tasks.length }} 条岗位要求 · {{ completedCount }} 条已处理</p><RouterLink :to="`/agent/${id}/summary`">查看结果汇总 →</RouterLink></div>
+        <div class="main-layout">
+        <section v-if="task" class="conclusion-strip" aria-label="当前要求结论">
+          <span class="strip-label">当前选中：要求 {{ taskIndex + 1 }}</span>
+          <span class="relation" :data-relation="task.relation">{{ label(task.relation) }}</span>
+          <p class="strip-reason">{{ task.overallJudgment?.reason }}</p>
+        </section>
         <div class="workspace">
           <nav class="requirements" aria-label="岗位要求列表">
+            <h3 class="column-title">岗位要求（共 {{ session.tasks.length }} 条）</h3>
             <button v-for="(item, index) in session.tasks" :key="item.id" class="requirement-card" :class="{ selected: task?.id === item.id }" :aria-current="task?.id === item.id ? 'true' : undefined" @click="selectTask(item.id)">
-              <span class="eyebrow">要求 {{ index + 1 }} <span v-if="done(item)">· 已处理</span></span>
-              <strong>{{ requirement(item).sourceText }}</strong>
+              <span class="req-index">{{ String(index + 1).padStart(2, '0') }}</span>
+              <strong class="req-title">{{ requirement(item).sourceText }}</strong>
               <span class="relation" :data-relation="item.relation">{{ label(item.relation) }}</span>
-              <span class="muted">{{ item.overallJudgment?.reason }}</span>
-              <span v-for="unit in previews(item)" :key="unit.id" class="preview"><b>{{ unit.projectName }}</b> · {{ unit.sourceText }}</span>
-              <span v-if="item.displayUnitIds?.length > 3" class="muted">另有 {{ item.displayUnitIds.length - 3 }} 条相关经历，查看详情</span>
-              <span v-if="!item.displayUnitIds?.length" class="muted">当前材料未找到支持证据</span>
-              <span class="card-action">查看详情 · 补充经历 →</span>
+              <span v-if="done(item)" class="muted req-done">已处理</span>
             </button>
+            <p v-if="session.tasks.length > 3" class="muted scroll-hint">↓ 继续滚动查看更多要求</p>
           </nav>
-          <section v-if="task" ref="detailElement" class="detail" aria-label="要求详情">
+          <section v-if="task" ref="detailElement" class="detail-middle" aria-label="岗位依据与证据">
             <section class="panel">
-              <p class="eyebrow">岗位依据</p><h2>{{ requirement(task).sourceText }}</h2>
-              <span class="relation" :data-relation="task.relation">{{ label(task.relation) }}</span>
-              <p>{{ task.overallJudgment?.reason }}</p>
-              <p v-if="task.overallJudgment?.evidenceUnitIds?.length > 3" class="muted">另有 {{ task.overallJudgment.evidenceUnitIds.length - 3 }} 条证据参与整体判断，可在下方展开查看。</p>
-              <p v-if="missingText" class="muted">必要缺口：{{ missingText }}</p>
-              <p class="muted retrieval-note">首轮已评估 {{ task.retrieval?.round1?.candidateUnitIds?.length || 0 }} 条；{{ secondRoundText }}</p>
+              <h3>岗位依据</h3>
+              <div class="basis-card">
+                <p class="eyebrow">要求 {{ taskIndex + 1 }}</p>
+                <h2>{{ requirement(task).sourceText }}</h2>
+              </div>
+              <p v-if="supportedAspects.length" class="aspect-row"><span class="aspect-label">支持：</span><span>{{ supportedAspects.map(a => a.text).join('；') }}</span></p>
+              <p v-if="unsupportedAspects.length" class="aspect-row"><span class="aspect-label">尚不支持：</span><span>{{ unsupportedAspects.map(a => a.text).join('；') }}</span></p>
             </section>
             <section class="panel evidence-list">
-              <h3>相关经历与原文依据</h3>
+              <h3>相关经历（共 {{ evidence.length }} 条）</h3>
               <p v-if="!visibleEvidence.length" class="muted">当前简历未找到相关支持。你可以补充、手动选择已有经历或跳过。</p>
-              <article v-for="item in visibleEvidence" :key="item.unit.id" class="evidence">
-                <div class="evidence-heading"><strong>{{ item.unit.projectName || '本任务补充' }}</strong><span class="relation" :data-relation="item.judgment.relation">{{ label(item.judgment.relation) }}</span></div>
-                <p class="muted">{{ item.unit.roleText }} {{ item.unit.timeText }}</p>
-                <blockquote>{{ item.unit.sourceText }}</blockquote>
-                <p>{{ item.judgment.reason }}</p>
-                <p v-if="item.judgment.transferExplanation" class="muted">迁移依据与边界：{{ item.judgment.transferExplanation }}</p>
-                <p v-if="item.judgment.supportedAspectIds?.length" class="muted">支持：{{ aspectText(item.judgment.supportedAspectIds) }}</p>
-                <p v-if="item.judgment.missingAspectIds?.length" class="muted">尚不支持：{{ aspectText(item.judgment.missingAspectIds) }}</p>
-                <details v-if="item.unit.sourceSpans?.length"><summary>查看原文位置</summary><p v-for="(span, i) in item.unit.sourceSpans" :key="i">字符 {{ span.start }}—{{ span.end }}：{{ session.inputSnapshot?.resumeText?.slice(span.start, span.end) }}</p></details>
+              <article v-for="item in visibleEvidence" :key="item.unit.id" class="evidence" :class="{ open: evidenceOpen(item) }">
+                <button type="button" class="evidence-toggle" :aria-expanded="evidenceOpen(item) ? 'true' : 'false'" @click="toggleEvidence(item)">
+                  <span class="caret" aria-hidden="true">{{ evidenceOpen(item) ? '▼' : '▶' }}</span>
+                  <strong>{{ item.unit.projectName || '本任务补充' }}</strong>
+                  <span v-if="item.unit.timeText" class="muted evidence-time">{{ item.unit.timeText }}</span>
+                  <span class="relation" :data-relation="item.judgment.relation">{{ label(item.judgment.relation) }}</span>
+                </button>
+                <div v-if="evidenceOpen(item)" class="evidence-body">
+                  <p class="muted">{{ item.unit.roleText }} {{ item.unit.timeText }}</p>
+                  <p class="evidence-label">原文：</p>
+                  <blockquote>{{ item.unit.sourceText }}</blockquote>
+                  <p class="evidence-label">证据判断：</p>
+                  <p>{{ item.judgment.reason }}</p>
+                  <p v-if="item.judgment.transferExplanation" class="muted">迁移依据与边界：{{ item.judgment.transferExplanation }}</p>
+                  <p v-if="item.judgment.supportedAspectIds?.length" class="muted">支持：{{ aspectText(item.judgment.supportedAspectIds) }}</p>
+                  <p v-if="item.judgment.missingAspectIds?.length" class="muted">尚不支持：{{ aspectText(item.judgment.missingAspectIds) }}</p>
+                  <div class="evidence-links">
+                    <button type="button" class="linklike" @click="toggleEvidence(item)">收起原文</button>
+                    <details v-if="item.unit.sourceSpans?.length"><summary>查看原文位置</summary><p v-for="(span, i) in item.unit.sourceSpans" :key="i">字符 {{ span.start }}—{{ span.end }}：{{ session.inputSnapshot?.resumeText?.slice(span.start, span.end) }}</p></details>
+                  </div>
+                </div>
               </article>
               <button v-if="evidence.length > 3" class="secondary" @click="expanded = !expanded">{{ expanded ? '收起其他经历' : `查看其他相关经历（${evidence.length - 3}）` }}</button>
               <details class="manual-selection"><summary>手动选择已有经历进行评估</summary>
@@ -64,6 +86,16 @@
                 <button :disabled="busy || !manualIds.length" @click="command('evidence-selection', { unitIds: manualIds })">评估选定经历</button>
               </details>
             </section>
+            <section class="panel">
+              <h3>分析记录</h3>
+              <ul class="analysis-log">
+                <li>首轮已评估 {{ task.retrieval?.round1?.candidateUnitIds?.length || 0 }} 条；{{ secondRoundText }}</li>
+                <li v-if="task.overallJudgment?.evidenceUnitIds?.length > 3">另有 {{ task.overallJudgment.evidenceUnitIds.length - 3 }} 条证据参与整体判断，可在上方展开查看。</li>
+              </ul>
+            </section>
+          </section>
+          <aside v-if="task" class="detail-actions" aria-label="当前要求的表达">
+            <h3 class="column-title">当前要求的表达</h3>
             <section class="panel">
               <h3>选择修改对象</h3><p class="muted">每次只改写一条原文；其他同项目事实可以作为依据。</p>
               <p v-if="recommended">建议先看「{{ recommended.projectName }}」中的这条：{{ recommended.sourceText }}。它与当前要求有关，可以补足具体表达；若原文已经足够，可直接保持原文。</p>
@@ -113,7 +145,6 @@
               </details>
             </section>
             <section class="panel">
-              <h3>当前任务表达</h3>
               <p v-if="busy" role="status">正在处理，请稍候…</p>
               <p v-if="task.operation?.status === 'failed'" role="alert">{{ task.operation.error?.message }} <button @click="command('retry')">重试该步骤</button></p>
               <p v-if="operationExpired" role="alert">上次处理已中断。<button @click="command('retry')">恢复该步骤</button></p>
@@ -171,7 +202,8 @@
               </div>
               <p v-if="copyHint" role="status">{{ copyHint }}</p>
             </section>
-          </section>
+          </aside>
+        </div>
         </div>
       </template>
     </div>
@@ -243,7 +275,21 @@ const visibleEvidence = computed(() => expanded.value ? evidence.value : evidenc
 const target = computed(() => session.value.documentUnits.find(u => u.id === task.value?.selectedTargetUnitId))
 const recommended = computed(() => previews(task.value || {})[0])
 const aspectText = ids => (ids || []).map(id => requirement(task.value).aspects?.find(a => a.id === id)?.text).filter(Boolean).join('；')
-const missingText = computed(() => aspectText(task.value?.overallJudgment?.missingAspectIds))
+const taskIndex = computed(() => session.value.tasks.findIndex(t => t.id === task.value?.id))
+const supportedAspects = computed(() => {
+  const aspects = requirement(task.value || {}).aspects || []
+  const relations = task.value?.overallJudgment?.aspectRelations
+  if (Array.isArray(relations) && relations.length) {
+    const ok = new Set(relations.filter(r => ['direct', 'partial', 'transferable'].includes(r.relation)).map(r => r.aspectId))
+    return aspects.filter(a => ok.has(a.id))
+  }
+  const missing = new Set(task.value?.overallJudgment?.missingAspectIds || [])
+  return aspects.filter(a => !missing.has(a.id))
+})
+const unsupportedAspects = computed(() => (requirement(task.value || {}).aspects || []).filter(a => !supportedAspects.value.some(s => s.id === a.id)))
+const evidenceOverrides = ref({})
+const evidenceOpen = item => evidenceOverrides.value[item.unit.id] ?? (evidence.value[0]?.unit.id === item.unit.id)
+function toggleEvidence(item) { evidenceOverrides.value[item.unit.id] = !evidenceOpen(item) }
 const secondRoundText = computed(() => {
   const round = task.value?.retrieval?.round2
   if (round?.status === 'completed') return `补查已评估 ${round.candidateUnitIds.length} 条，召回已结束`
@@ -260,7 +306,7 @@ const stages = computed(() => [
   ...(session.value.tasks.some(t => t.retrieval?.round2?.candidateUnitIds?.length) ? [{ key: 'supplementary_search', text: '补查未找到证据的要求' }] : []),
 ])
 function selectTask(taskId) {
-  selectedId.value = taskId; expanded.value = false; editing.value = false; answer.value = ''; manualIds.value = []; error.value = ''; copyHint.value = ''
+  selectedId.value = taskId; expanded.value = false; editing.value = false; answer.value = ''; manualIds.value = []; error.value = ''; copyHint.value = ''; evidenceOverrides.value = {}
   if (window.matchMedia('(max-width: 899px)').matches) nextTick(() => detailElement.value?.scrollIntoView({ block: 'start' }))
 }
 async function refresh() {
@@ -301,7 +347,75 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer) })
 </script>
 
 <style scoped>
-.workbench-content{width:100%;max-width:1380px;margin:0 auto;padding:20px;box-sizing:border-box}.toolbar,.evidence-heading,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.toolbar{margin-bottom:18px}.toolbar p{margin:0}.workspace{display:grid;grid-template-columns:minmax(260px,360px) minmax(0,1fr);gap:24px;align-items:start}.requirements{display:grid;gap:12px}.requirement-card{display:grid;gap:10px;text-align:left;width:100%;padding:20px;background:var(--surface-content,#fff);border:1px solid var(--border-subtle,#ddd);border-radius:16px;color:inherit;cursor:pointer;min-width:0}.requirement-card.selected{border-color:var(--color-primary,#1989fa);box-shadow:0 0 0 1px var(--color-primary,#1989fa)}.requirement-card strong{font-size:15px;line-height:1.6}.preview{font-size:12px;line-height:1.6;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.eyebrow{font-size:12px;color:var(--text-secondary,#777);margin:0 0 8px}.card-action{font-size:12px;color:#1769b5}.detail{display:grid;gap:16px;min-width:0}.panel{padding:24px;background:var(--surface-content,#fff);border:1px solid var(--border-subtle,#e5e7eb);border-radius:18px;min-width:0}.panel h2{font-size:20px;line-height:1.55;margin:0 0 14px}.panel h3{font-size:16px;margin:0 0 14px}.panel p{line-height:1.7}.relation{display:inline-flex;justify-self:start;align-items:center;font-size:12px;line-height:1.5;padding:4px 9px;border-radius:6px;background:#f1f2f5;color:#596273}.relation[data-relation=direct]{background:#e8f7ec;color:#237c43}.relation[data-relation=partial]{background:#fff4de;color:#8a5e08}.relation[data-relation=transferable]{background:#edf0ff;color:#5555aa}.relation[data-relation=pending]{background:#eaf4ff;color:#286da0}.muted{color:var(--text-secondary,#6b7280);font-size:13px}.evidence{padding:16px 0;border-bottom:1px solid var(--border-subtle,#e5e7eb)}.evidence:last-child{border-bottom:0}blockquote{white-space:pre-wrap;margin:12px 0;padding:12px 16px;background:var(--surface-subtle,#f7f8fa);border-left:3px solid #c4cddd;font-size:14px;line-height:1.8;overflow-wrap:anywhere}button,select,textarea{font:inherit}button:not(.requirement-card){min-height:40px;padding:9px 14px;border:1px solid var(--border-subtle,#ddd);border-radius:9px;background:var(--surface-content,#fff);color:inherit;cursor:pointer}button.primary{background:#1769b5;color:white;border-color:#1769b5}button:disabled{opacity:.45;cursor:default}button:focus-visible,summary:focus-visible{outline:2px solid #1769b5;outline-offset:3px}textarea,select{width:100%;box-sizing:border-box;border:1px solid var(--border-subtle,#ccd1d8);border-radius:9px;padding:12px;background:var(--surface-content,#fff);color:inherit;font-size:14px;line-height:1.6;min-width:0}textarea{resize:vertical}select{margin:8px 0;white-space:normal}label{font-size:13px}.actions{justify-content:flex-start;margin-top:12px}.manual-selection,.local-fact{margin-top:18px}summary{cursor:pointer;font-size:13px;line-height:1.7}.check-row{display:flex;gap:9px;align-items:flex-start;padding:10px 0;line-height:1.6}.check-row input{flex-shrink:0;margin-top:5px}.error-banner{padding:12px;background:#fff3e6;color:#8a4d09;border-radius:10px}.stages{padding-left:22px;color:#777;line-height:2}.stages .current{color:#1769b5;font-weight:600}.selected-expression{margin-top:20px;padding:16px;background:#eef8f1;border-radius:12px}.copyable{user-select:text;white-space:pre-wrap;overflow-wrap:anywhere}.editor{margin-top:16px}.candidate{font-size:16px}.retrieval-note{border-top:1px solid var(--border-subtle,#eee);padding-top:12px}
+.workbench-content{width:100%;max-width:var(--workspace-max,1380px);margin:0 auto;padding:20px;box-sizing:border-box}
+.toolbar{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.toolbar p{margin:0;font-size:13px;color:var(--text-secondary,#6b7280)}
+.toolbar a{color:#1769b5;font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap}
+.main-layout{width:100%;max-width:1040px;margin:0 auto}
+.conclusion-strip{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 20px;margin-bottom:18px;background:var(--surface-content,#fff);border:1px solid var(--border-subtle,#e5e7eb);border-radius:14px}
+.strip-label{font-weight:700}
+.strip-reason{margin:0;flex:1;min-width:220px;line-height:1.7}
+.workspace{display:grid;grid-template-columns:minmax(230px,280px) minmax(0,1fr) minmax(315px,355px);grid-template-areas:"req basis actions";gap:20px;align-items:start}
+.requirements{grid-area:req;display:grid;gap:10px;align-content:start;position:sticky;top:5.5rem;max-height:calc(100vh - 6.5rem);overflow-y:auto;padding:2px}
+.column-title{font-size:15px;margin:0 0 4px}
+.requirement-card{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:start;text-align:left;width:100%;padding:12px 14px;background:var(--surface-content,#fff);border:1px solid var(--border-subtle,#ddd);border-radius:12px;color:inherit;cursor:pointer;min-width:0}
+.requirement-card.selected{border-color:var(--color-primary,#1989fa);box-shadow:0 0 0 1px var(--color-primary,#1989fa);background:var(--surface-subtle,#f7f8fa)}
+.req-index{font-size:12px;font-weight:700;color:var(--text-secondary,#777);padding-top:2px}
+.req-title{font-size:13px;line-height:1.6;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.requirement-card .relation,.req-done{grid-column:2}
+.scroll-hint{margin:4px 0 0;text-align:center}
+.detail-middle{grid-area:basis;display:grid;gap:16px;min-width:0}
+.detail-actions{grid-area:actions;display:grid;gap:16px;min-width:0;position:sticky;top:5.5rem;max-height:calc(100vh - 6.5rem);overflow-y:auto;padding:2px}
+.panel{padding:24px;background:var(--surface-content,#fff);border:1px solid var(--border-subtle,#e5e7eb);border-radius:18px;min-width:0}
+.panel h2{font-size:20px;line-height:1.55;margin:0 0 14px}
+.panel h3{font-size:16px;margin:0 0 14px}
+.panel p{line-height:1.7}
+.basis-card{padding:14px 16px;border:1px solid var(--border-subtle,#e5e7eb);border-radius:12px;background:var(--surface-subtle,#f7f8fa);margin-bottom:12px}
+.basis-card .eyebrow{margin:0 0 6px}
+.basis-card h2{font-size:16px;margin:0}
+.aspect-row{display:flex;gap:8px;align-items:flex-start;line-height:1.7;margin:8px 0;overflow-wrap:anywhere}
+.aspect-label{flex-shrink:0;font-size:12px;line-height:1.5;padding:4px 9px;border-radius:6px;background:#f1f2f5;color:#596273}
+.relation{display:inline-flex;justify-self:start;align-items:center;font-size:12px;line-height:1.5;padding:4px 9px;border-radius:6px;background:#f1f2f5;color:#596273}
+.relation[data-relation=direct]{background:#e8f7ec;color:#237c43}
+.relation[data-relation=partial]{background:#fff4de;color:#8a5e08}
+.relation[data-relation=transferable]{background:#edf0ff;color:#5555aa}
+.relation[data-relation=pending]{background:#eaf4ff;color:#286da0}
+.muted{color:var(--text-secondary,#6b7280);font-size:13px}
+.eyebrow{font-size:12px;color:var(--text-secondary,#777);margin:0 0 8px}
+.evidence{border:1px solid var(--border-subtle,#e5e7eb);border-radius:12px;margin-bottom:10px;overflow:hidden}
+.evidence-toggle{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:10px 14px;border:0;border-radius:0;background:var(--surface-content,#fff);text-align:left}
+.evidence-toggle strong{flex:1;min-width:0;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.evidence-time{flex-shrink:0}
+.evidence-toggle .relation{flex-shrink:0}
+.caret{font-size:10px;color:var(--text-secondary,#777)}
+.evidence-body{padding:0 14px 14px;border-top:1px solid var(--border-subtle,#e5e7eb)}
+.evidence-label{font-size:13px;font-weight:600;margin:10px 0 4px}
+.evidence-links{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.linklike{min-height:0;padding:0;border:0;background:none;color:#1769b5;font-size:13px;text-decoration:underline;cursor:pointer}
+.evidence-links summary{color:#1769b5}
+.analysis-log{margin:0;padding-left:20px;line-height:1.8}
+blockquote{white-space:pre-wrap;margin:12px 0;padding:12px 16px;background:var(--surface-subtle,#f7f8fa);border-left:3px solid #c4cddd;font-size:14px;line-height:1.8;overflow-wrap:anywhere}
+button,select,textarea{font:inherit}
+button:not(.requirement-card):not(.evidence-toggle):not(.linklike){min-height:40px;padding:9px 14px;border:1px solid var(--border-subtle,#ddd);border-radius:9px;background:var(--surface-content,#fff);color:inherit;cursor:pointer}
+button.primary{background:#1769b5;color:white;border-color:#1769b5}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,summary:focus-visible{outline:2px solid #1769b5;outline-offset:3px}
+textarea,select{width:100%;box-sizing:border-box;border:1px solid var(--border-subtle,#ccd1d8);border-radius:9px;padding:12px;background:var(--surface-content,#fff);color:inherit;font-size:14px;line-height:1.6;min-width:0}
+textarea{resize:vertical}
+select{margin:8px 0;white-space:normal}
+label{font-size:13px}
+.actions{display:flex;align-items:center;justify-content:flex-start;gap:10px;flex-wrap:wrap;margin-top:12px}
+.manual-selection,.local-fact{margin-top:18px}
+summary{cursor:pointer;font-size:13px;line-height:1.7}
+.check-row{display:flex;gap:9px;align-items:flex-start;padding:10px 0;line-height:1.6}
+.check-row input{flex-shrink:0;margin-top:5px}
+.error-banner{padding:12px;background:#fff3e6;color:#8a4d09;border-radius:10px}
+.stages{padding-left:22px;color:#777;line-height:2}
+.stages .current{color:#1769b5;font-weight:600}
+.selected-expression{margin-top:20px;padding:16px;background:#eef8f1;border-radius:12px}
+.copyable{user-select:text;white-space:pre-wrap;overflow-wrap:anywhere}
+.editor{margin-top:16px}
+.candidate{font-size:16px}
 .question-context{padding:12px 16px;background:#f0f7ff;border-radius:10px;margin-bottom:12px;border-left:3px solid #1989fa}.question-context p{margin:4px 0}
 .local-facts-list{margin-top:16px;padding-top:12px;border-top:1px solid var(--border-subtle,#eee)}.local-fact{padding:12px;background:var(--surface-subtle,#f9fafb);border-radius:8px;margin-bottom:8px}.local-fact p{margin:6px 0}.local-fact textarea{margin:8px 0}
 .answer-history{margin-top:16px}.history-item{padding:10px 0;border-bottom:1px solid var(--border-subtle,#eee)}.history-item:last-child{border-bottom:0}
@@ -310,6 +424,7 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer) })
 .findings-list,.limitations-list{margin:8px 0;padding-left:20px;font-size:13px}.findings-list li{color:#c53030;margin:4px 0}.limitations-list li{color:var(--text-secondary,#6b7280);margin:4px 0}
 .claim-item{padding:8px 0;border-bottom:1px solid var(--border-subtle,#eee)}.claim-item:last-child{border-bottom:0}
 .warning-text{color:#c53030;font-weight:500}
-@media(max-width:899px){.workspace{grid-template-columns:1fr}.workbench-content{padding:12px}.requirements{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}.panel{padding:18px}.detail{scroll-margin-top:20px}}
+@media(max-width:1199px){.workspace{grid-template-columns:minmax(0,1fr) minmax(295px,355px);grid-template-areas:"req req" "basis actions"}.requirements{position:static;max-height:none;overflow:visible;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}.column-title{grid-column:1/-1}.scroll-hint{display:none}.detail-actions{position:static;max-height:none;overflow:visible}}
+@media(max-width:899px){.workspace{grid-template-columns:1fr;grid-template-areas:"req" "basis" "actions"}.workbench-content{padding:12px}.requirements{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}.panel{padding:18px}.detail-middle{scroll-margin-top:20px}.toolbar p{display:none}.strip-reason{min-width:100%}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 </style>

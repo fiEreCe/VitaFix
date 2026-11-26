@@ -166,23 +166,36 @@ describe('AgentSummary', () => {
     await flushPromises()
 
     expect(summary).toHaveBeenCalledWith('session-1')
-    expect(wrapper.findAll('.task-card')).toHaveLength(5)
+    expect(wrapper.findAll('.task-nav-item')).toHaveLength(5)
     expect(wrapper.text()).toContain('已采用表达')
-    expect(wrapper.text()).toContain('已采用 · 风险已确认')
-    expect(wrapper.text()).toContain('草稿 · 未验证')
-    expect(wrapper.text()).toContain('候选 · 待决定')
+    expect(wrapper.text()).toContain('已确认风险')
+    expect(wrapper.text()).toContain('已编辑')
+    expect(wrapper.text()).toContain('等待你的决定')
     expect(wrapper.text()).toContain('已跳过')
-    expect(wrapper.text()).toContain('当前文本已再次编辑')
+
+    // Select task 2 to see risk content
+    const task2Nav = wrapper.findAll('.task-nav-item')[1]
+    await task2Nav.trigger('click')
+    await flushPromises()
     expect(wrapper.text()).toContain('已由用户确认保留风险内容')
     expect(wrapper.text()).toContain('estimated_number')
     expect(wrapper.text()).toContain('数量缺少事实依据')
+
+    // Select task 3 to see stale validation
+    const task3Nav = wrapper.findAll('.task-nav-item')[2]
+    await task3Nav.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('当前文本已再次编辑')
   })
 
   it('copies adopted results only, keeping risk content clearly marked', async () => {
     const wrapper = mountSummary()
     await flushPromises()
 
-    await wrapper.get('.batch-btn--primary').trigger('click')
+    // Find the "复制已采用表达" button (not primary)
+    const adoptedButton = wrapper.findAll('.batch-btn')
+      .find((button) => button.text().includes('复制已采用表达'))
+    await adoptedButton.trigger('click')
     await flushPromises()
 
     expect(writeText).toHaveBeenCalledTimes(1)
@@ -217,15 +230,22 @@ describe('AgentSummary', () => {
     const wrapper = mountSummary()
     await flushPromises()
 
-    await wrapper.get('[aria-label="复制任务 4 的表达"]').trigger('click')
+    // Select task 4 from the nav
+    const task4Nav = wrapper.findAll('.task-nav-item')[3]
+    await task4Nav.trigger('click')
+    await flushPromises()
+
+    // Copy the expression from the detail view
+    const copyBtn = wrapper.find('.copy-btn')
+    await copyBtn.trigger('click')
     await flushPromises()
     expect(writeText.mock.calls[0][0]).toContain('主导项目复盘并形成行动项')
 
     const workbenchButtons = wrapper.findAll('.workbench-btn')
-    await workbenchButtons[1].trigger('click')
+    await workbenchButtons[0].trigger('click')
     expect(push).toHaveBeenCalledWith({
       path: '/agent/session-1',
-      query: { task: 'task-2' },
+      query: { task: 'task-4' },
     })
   })
 
@@ -250,11 +270,10 @@ describe('AgentSummary', () => {
     const wrapper = mountSummary()
     await flushPromises()
 
-    expect(wrapper.findAll('.task-card')).toHaveLength(1)
+    expect(wrapper.findAll('.task-nav-item')).toHaveLength(1)
     expect(wrapper.text()).toContain('旧版已采用表达')
     expect(wrapper.text()).toContain('暂无可用的原始事实')
     expect(wrapper.text()).toContain('暂无事实引用')
-    expect(wrapper.text()).toContain('暂无额外风险提示')
   })
 
   it('shows a retryable error and can load again', async () => {
@@ -269,6 +288,6 @@ describe('AgentSummary', () => {
     await flushPromises()
 
     expect(summary).toHaveBeenCalledTimes(2)
-    expect(wrapper.findAll('.task-card')).toHaveLength(5)
+    expect(wrapper.findAll('.task-nav-item')).toHaveLength(5)
   })
 })

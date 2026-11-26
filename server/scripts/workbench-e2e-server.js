@@ -80,6 +80,8 @@ async function main() {
   for (const route of ['jd', 'resume', 'supplement', 'analysis', 'agentSession']) {
     app.use(`/api/${route === 'agentSession' ? 'agent-sessions' : route}`, require('../middleware/userId'), require(`../routes/${route}`));
   }
+  // 与 app.js 一致：/api/analysis 同时挂分析路由与历史列表路由，缺历史路由会导致历史页加载失败。
+  app.use('/api/analysis', require('../middleware/userId'), require('../routes/history'));
   app.post('/api/track', (req, res) => res.json({ ok: true }));
   app.get('/api/e2e/metrics', (req, res) => res.json(metrics));
   app.post('/api/e2e/fail-next-judge', (req, res) => { metrics.failJudge = true; res.json({ ok: true }); });
