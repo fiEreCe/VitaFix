@@ -1,6 +1,7 @@
 <template>
-  <AppPage title="输入简历" description="选择粘贴文本或上传原始文件" back @back="$router.back()">
+  <AppPage class="forest-theme input-theme resume-theme" title="输入简历" description="选择粘贴文本或上传原始文件" back @back="$router.back()">
     <div class="content reading-column">
+      <div class="input-accent" aria-hidden="true"></div>
       <!-- 输入方式切换 -->
       <div class="method-tabs" role="tablist" aria-label="输入方式">
         <button
@@ -27,7 +28,7 @@
           @click="method = 'upload'"
           @keydown="handleMethodKeydown"
         >
-          <van-icon name="uploader" aria-hidden="true" /> 上传文件
+          <svg width="22" height="24" viewBox="0 0 22 24" fill="none" aria-hidden="true"><path d="M4 2h9l5 5v15H4V2Zm9 0v6h5M11 18v-7m-3 3 3-3 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg> 上传文件
         </button>
       </div>
 
@@ -43,7 +44,10 @@
           <span>从简历文件（PDF/Word）中复制全文，粘贴到下方。AI会自动识别各个板块。</span>
         </div>
 
+        <div class="text-input-area">
+        <label class="input-label" for="resume-original-text">简历全文</label>
         <van-field
+          id="resume-original-text"
           v-model="resumeText"
           type="textarea"
           placeholder="请粘贴你的简历全文..."
@@ -52,6 +56,7 @@
           maxlength="20000"
           autosize
         />
+        </div>
       </div>
 
       <!-- ============= 方式二：上传文件 ============= -->
@@ -94,7 +99,7 @@
           </template>
 
           <template v-else-if="uploadedFile">
-            <van-icon name="document" size="40" color="#1989fa" />
+            <van-icon name="document" size="40" color="#2c5b48" />
             <p class="drop-text">{{ uploadedFile.name }}</p>
             <p class="drop-hint">
               {{ formatFileSize(uploadedFile.size) }} · 点击重新选择
@@ -102,7 +107,7 @@
           </template>
 
           <template v-else>
-            <van-icon name="plus" size="40" color="#c8c9cc" />
+            <van-icon name="plus" size="40" color="#687269" />
             <p class="drop-text">点击上传文件，或将文件拖拽到此处</p>
             <p class="drop-hint">支持 PDF / DOCX / TXT</p>
           </template>
@@ -208,7 +213,7 @@
         <div v-if="parsedResult.skills?.length" class="block-card">
           <div class="block-header">🛠 技能</div>
           <div class="tag-list">
-            <van-tag v-for="s in parsedResult.skills" :key="s" color="#1989fa" plain>{{ s }}</van-tag>
+            <van-tag v-for="s in parsedResult.skills" :key="s" color="#2c5b48" plain>{{ s }}</van-tag>
           </div>
         </div>
 
@@ -218,7 +223,7 @@
             <van-tag
               v-for="cert in parsedResult.certifications"
               :key="cert"
-              color="#07c160"
+              color="#2c5b48"
               plain
             >{{ cert }}</van-tag>
           </div>
@@ -240,22 +245,22 @@
       <!-- ============= 操作按钮 ============= -->
       <div class="actions">
         <van-button
+          class="parse-button"
           type="primary"
           block
-          round
           :loading="processing"
           :disabled="processing || (!resumeText.trim() && !uploadedFile) || (method === 'upload' && layoutWarning && !layoutWarning.forced)"
           @click="handlePrimary"
         >
           {{ parsedResult ? '重新识别' : 'AI识别简历' }}
         </van-button>
+        <p v-if="!processing && !parsedResult && !resumeText.trim() && !uploadedFile" class="input-hint">{{ method === 'paste' ? '填写简历内容后即可识别' : '选择文件后将自动识别，请核对结果' }}</p>
 
         <div v-if="currentResumeId" class="action-row">
           <van-button
             plain
             block
-            round
-            type="success"
+            type="primary"
             :disabled="processing || !canProceed()"
             @click="goSupplement"
           >
@@ -265,7 +270,6 @@
             v-if="hasAnalyzableExperience"
             plain
             block
-            round
             style="margin-top:8px"
             :disabled="processing || !canProceed()"
             @click="startAnalysis"
@@ -499,318 +503,5 @@ function formatFileSize(bytes) {
 }
 </script>
 
-<style scoped>
-/* ============ 基础布局 ============ */
-.content {
-  min-width: 0;
-}
-
-/* ============ 方式切换标签 ============ */
-.method-tabs {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.method-tab {
-  flex: 1;
-  text-align: center;
-  min-height: 2.75rem;
-  padding: 0.625rem;
-  background: var(--bg-card);
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  border: 1px solid transparent;
-  transition: color 0.2s, border-color 0.2s, background-color 0.2s;
-}
-
-.method-tab.active {
-  color: var(--color-primary);
-  border-color: var(--color-primary);
-  background: #f0f8ff;
-}
-
-/* ============ 提示卡片 ============ */
-.tip-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  background: #f0f8ff;
-  border-radius: var(--radius-md);
-  padding: 12px;
-  font-size: 13px;
-  color: var(--color-primary);
-  line-height: 1.5;
-  margin-bottom: 16px;
-}
-
-.tip-card .van-icon {
-  font-size: 18px;
-  flex-shrink: 0;
-  margin-top: 1px;
-}
-
-/* ============ 拖拽上传区 ============ */
-.drop-zone {
-  display: block;
-  position: relative;
-  border: 2px dashed #ddd;
-  border-radius: var(--radius-lg);
-  padding: 48px 24px;
-  text-align: center;
-  cursor: pointer;
-  transition: border-color 0.2s, background-color 0.2s;
-  background: var(--bg-card);
-}
-
-.file-input {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.drop-zone:focus-within {
-  border-color: var(--color-primary);
-  box-shadow: var(--focus-ring);
-}
-
-.drop-zone.is-uploading {
-  cursor: progress;
-  opacity: 0.72;
-}
-
-.file-input:disabled {
-  cursor: progress;
-}
-
-.drop-zone:hover {
-  border-color: var(--color-primary);
-  background: #f0f8ff;
-}
-
-.drop-zone.dragover {
-  border-color: var(--color-primary);
-  background: #e6f7ff;
-  transform: scale(1.02);
-}
-
-.drop-zone.has-file {
-  border-style: solid;
-  border-color: var(--color-primary);
-  background: #f0f8ff;
-}
-
-.drop-text {
-  margin: 12px 0 4px;
-  font-size: 14px;
-  color: var(--text-primary);
-}
-
-.drop-hint {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-disabled);
-}
-
-/* ============ 解析结果 ============ */
-.parsed-section {
-  margin-top: 24px;
-}
-
-.section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 12px;
-}
-
-.section-title {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.section-hint {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.block-card {
-  background: var(--bg-card);
-  border-radius: var(--radius-md);
-  padding: 14px;
-  margin-bottom: 12px;
-}
-
-.block-header {
-  font-size: 15px;
-  font-weight: 600;
-  margin-bottom: 10px;
-}
-
-.block-item {
-  padding: 8px 0;
-  border-bottom: 1px solid #f5f5f5;
-}
-
-.block-item:last-child { border-bottom: none; }
-
-.item-title {
-  font-size: 14px;
-  font-weight: 500;
-  margin-bottom: 2px;
-}
-
-.item-meta {
-  font-size: 12px;
-  color: var(--text-secondary);
-  margin-bottom: 4px;
-}
-
-.item-desc {
-  font-size: 13px;
-  color: var(--text-secondary);
-  line-height: 1.5;
-  white-space: pre-wrap;
-}
-
-.summary-text {
-  margin: 0;
-}
-
-.bullet-list {
-  margin: 4px 0 0;
-  padding-left: 1.2em;
-  font-size: 13px;
-  color: var(--text-secondary);
-  line-height: 1.6;
-}
-
-.bullet-list li + li {
-  margin-top: 4px;
-}
-
-.empty-hint {
-  background: #fff7e6;
-  border-radius: var(--radius-md);
-  padding: 12px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: #d46b08;
-}
-
-/* ============ 版面乱序警告 ============ */
-.layout-warning {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  background: #fff7e6;
-  border: 1px solid #ffd591;
-  border-radius: var(--radius-md);
-  padding: 12px;
-  margin-bottom: 16px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: #ad4e00;
-}
-
-.layout-warning .van-icon {
-  font-size: 18px;
-  flex-shrink: 0;
-  margin-top: 1px;
-}
-
-.layout-warning-body {
-  min-width: 0;
-}
-
-.layout-warning-title {
-  margin: 0 0 4px;
-  font-weight: 600;
-}
-
-.layout-warning-text {
-  margin: 0 0 10px;
-  word-break: break-word;
-}
-
-.layout-warning-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.layout-action {
-  min-height: 2rem;
-  padding: 4px 10px;
-  border: 1px solid #ffd591;
-  border-radius: 6px;
-  background: #fff;
-  color: #ad4e00;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.layout-action-primary {
-  border-color: #fa8c16;
-  background: #fa8c16;
-  color: #fff;
-}
-
-.layout-confirm {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  cursor: pointer;
-}
-
-.layout-confirm input {
-  margin-top: 2px;
-}
-
-.tag-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-/* ============ 按钮区 ============ */
-.actions {
-  margin-top: 20px;
-  padding-bottom: 32px;
-}
-
-.action-row {
-  margin-top: 12px;
-}
-
-/* ============ PC 响应式 ============ */
-@media (min-width: 56.25rem) {
-  .content {
-    padding-block: var(--spacing-lg);
-  }
-
-  .drop-zone {
-    padding: 72px 48px;
-  }
-
-  .drop-zone:hover {
-    border-color: var(--color-primary);
-    background: #f0f8ff;
-  }
-
-  .block-card {
-    padding: 20px;
-  }
-
-  .method-tab {
-    font-size: 15px;
-    padding: 12px;
-  }
-}
-</style>
+<style scoped src="../styles/input-page.css"></style>
+<style scoped src="../styles/resume-input.css"></style>

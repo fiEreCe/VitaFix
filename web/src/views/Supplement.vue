@@ -1,9 +1,9 @@
 <template>
-  <AppPage title="补充经历（可选）" description="补充简历之外但可以真实说明的经历" back @back="$router.back()">
+  <AppPage class="forest-theme workflow-theme supplement-theme" title="补充经历（可选）" description="补充简历之外但可以真实说明的经历" back @back="$router.back()">
     <div class="content reading-column">
-      <div class="tip-card">
-        <van-icon name="bulb-o" />
-        <span>如果你有简历中没有体现的经历（实习、项目、竞赛等），可以在这里补充，AI分析时会纳入考量。</span>
+      <div class="tip-card" role="note">
+        <van-icon name="info-o" aria-hidden="true" />
+        <span>如果有简历中未体现的实习、项目、竞赛等经历，可以在这里补充。</span>
       </div>
 
       <!-- 已有经历列表 -->
@@ -14,7 +14,7 @@
           class="item-card"
         >
           <div class="item-header">
-            <van-tag :color="typeColor(item.type)" size="small">{{ item.type }}</van-tag>
+            <span class="type-tag">{{ item.type }}</span>
             <button
               type="button"
               class="icon-button tap-target pressable"
@@ -27,59 +27,37 @@
           <div class="item-title">{{ item.title }}</div>
           <div v-if="item.period" class="item-period">{{ item.period }}</div>
           <div v-if="item.description" class="item-desc">{{ item.description }}</div>
-          <div class="item-checkbox">
-            <van-checkbox v-model="item.includedInResume" shape="square" size="14">
+          <label class="item-checkbox">
+            <input v-model="item.includedInResume" type="checkbox" />
               已在简历中包含
-            </van-checkbox>
-          </div>
+          </label>
         </div>
       </div>
 
       <!-- 添加新经历 -->
-      <van-form @submit="addItem" class="add-form">
-        <van-cell-group inset>
-          <van-field
-            v-model="form.type"
-            label="类型"
-            placeholder="实习/项目/竞赛/志愿者"
-            :rules="[{ required: true, message: '请选择类型' }]"
-          >
-            <template #input>
-              <van-radio-group v-model="form.type" direction="horizontal">
-                <van-radio name="实习">实习</van-radio>
-                <van-radio name="项目">项目</van-radio>
-                <van-radio name="竞赛">竞赛</van-radio>
-                <van-radio name="其他">其他</van-radio>
-              </van-radio-group>
-            </template>
-          </van-field>
-          <van-field
-            v-model="form.title"
-            label="标题"
-            placeholder="例如：XX公司实习 / XX项目"
-            :rules="[{ required: true, message: '请输入标题' }]"
-          />
-          <van-field
-            v-model="form.period"
-            label="时间"
-            placeholder="例如：2024.06 - 2024.09"
-          />
-          <van-field
-            v-model="form.description"
-            label="描述"
-            type="textarea"
-            rows="3"
-            autosize
-            placeholder="简单描述这段经历的内容和成果..."
-          />
-        </van-cell-group>
-
-        <div style="margin: 16px">
-          <van-button round block type="default" native-type="submit">
-            添加这条经历
-          </van-button>
-        </div>
-      </van-form>
+      <form @submit.prevent="addItem" class="add-form" aria-labelledby="supplement-form-title">
+        <h2 id="supplement-form-title">添加补充经历</h2>
+        <fieldset class="type-options">
+          <legend>类型</legend>
+          <label v-for="type in ['实习', '项目', '竞赛', '其他']" :key="type" class="type-option" :class="{ 'is-selected': form.type === type }">
+            <input v-model="form.type" type="radio" name="experience-type" :value="type" />
+            {{ type }}
+          </label>
+        </fieldset>
+        <label class="form-field" for="supplement-title">
+          <span>标题</span>
+          <input id="supplement-title" v-model="form.title" required placeholder="例如：某公司产品实习 / 用户研究项目" />
+        </label>
+        <label class="form-field" for="supplement-period">
+          <span>时间</span>
+          <input id="supplement-period" v-model="form.period" placeholder="例如：2024.06 – 2024.09" />
+        </label>
+        <label class="form-field" for="supplement-description">
+          <span>描述</span>
+          <textarea id="supplement-description" v-model="form.description" rows="4" placeholder="简单描述这段经历中你做了什么，以及真实的结果。"></textarea>
+        </label>
+        <button class="add-button pressable" type="submit"><span aria-hidden="true">＋ </span>添加这条经历</button>
+      </form>
 
       <!-- 底部操作 -->
       <div class="actions">
@@ -93,6 +71,7 @@
         >
           {{ items.length > 0 ? '保存并开始分析' : '跳过，直接分析' }}
         </van-button>
+        <p v-if="items.length === 0" class="input-hint">没有需要补充的经历，也可以直接开始分析</p>
       </div>
     </div>
   </AppPage>
@@ -137,11 +116,6 @@ onMounted(() => {
     })
   }
 })
-
-function typeColor(type) {
-  const map = { 实习: '#1989fa', 项目: '#07c160', 竞赛: '#ff976a', 其他: '#969799' }
-  return map[type] || '#969799'
-}
 
 function addItem() {
   if (!form.value.title.trim()) {
@@ -219,89 +193,44 @@ async function startAnalysis({ reuseRecovery = true } = {}) {
 }
 </script>
 
+<style scoped src="../styles/workflow-page.css"></style>
 <style scoped>
-.content {
-  min-width: 0;
-}
 
-.tip-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  background: #fff7e6;
-  border-radius: var(--radius-md);
-  padding: 12px;
-  font-size: 13px;
-  color: #ff976a;
-  line-height: 1.5;
-  margin-bottom: 16px;
-}
-
-.tip-card .van-icon {
-  font-size: 18px;
-  flex-shrink: 0;
-  margin-top: 1px;
-}
-
-.list-section {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.item-card {
-  background: var(--bg-card);
-  border-radius: var(--radius-md);
-  padding: 12px 14px;
-}
-
-.item-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 6px;
-}
-
-.icon-button {
-  display: inline-grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--surface-subtle);
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.item-title {
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.item-period {
-  font-size: 12px;
-  color: var(--text-secondary);
-  margin-top: 2px;
-}
-
-.item-desc {
-  font-size: 13px;
-  color: var(--text-secondary);
-  line-height: 1.5;
-  margin-top: 4px;
-}
-
-.item-checkbox {
-  margin-top: 8px;
-  font-size: 12px;
-}
-
-.add-form {
-  margin-bottom: 16px;
-}
-
-.actions {
-  padding-bottom: 24px;
+.supplement-theme :deep(.app-page__main) { max-width: 914px; }
+.content.reading-column { width: 100%; min-width: 0; }
+.tip-card { display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px; margin-bottom: 20px; background: var(--surface-selected); border-radius: 5px; font-size: 16px; line-height: 1.7; }
+.tip-card .van-icon { font-size: 24px; flex-shrink: 0; margin-top: 2px; }
+.add-form { padding: 28px; background: var(--surface-content); border: 1px solid var(--border-strong); border-radius: 5px; }
+.add-form h2 { margin: 0 0 20px; font-size: 24px; line-height: 1.4; }
+.type-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 0; margin: 0 0 16px; border: 0; min-width: 0; }
+.type-options legend { padding: 0; margin-bottom: 8px; font-size: 16px; font-weight: 600; }
+.type-option { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 10px 16px; border: 1px solid var(--border-strong); border-radius: 5px; cursor: pointer; }
+.type-option.is-selected { background: var(--surface-selected); border-color: var(--color-primary); }
+.type-option input, .item-checkbox input { width: 20px; height: 20px; min-block-size: 20px; margin: 0; accent-color: var(--color-primary); flex-shrink: 0; }
+.form-field { display: grid; gap: 8px; margin-bottom: 16px; min-width: 0; font-size: 16px; font-weight: 600; }
+.form-field input, .form-field textarea { width: 100%; min-width: 0; padding: 12px 14px; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--surface-content); color: var(--text-primary); font-weight: 400; line-height: 1.7; }
+.form-field textarea { min-height: 112px; resize: vertical; }
+.form-field input::placeholder, .form-field textarea::placeholder { color: var(--text-disabled); opacity: 1; }
+.add-button { width: 100%; min-height: 48px; padding: 10px 16px; color: var(--color-primary); background: var(--surface-content); border: 1px solid var(--border-strong); border-radius: 5px; font-weight: 600; cursor: pointer; }
+.actions { margin-top: 24px; }
+.actions :deep(.van-button) { min-height: 56px; border-radius: 5px; font-size: 18px; font-weight: 650; }
+.input-hint { margin: 10px 0 0; text-align: center; color: var(--text-secondary); font-size: 14px; line-height: 1.7; }
+.list-section { display: grid; gap: 12px; margin-bottom: 20px; }
+.item-card { padding: 20px; background: var(--surface-content); border: 1px solid var(--border-subtle); border-radius: 5px; overflow-wrap: anywhere; }
+.item-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.type-tag { padding: 3px 10px; background: var(--surface-selected); border-radius: 4px; font-size: 14px; }
+.icon-button { display: inline-grid; place-items: center; padding: 0; border: 1px solid var(--border-subtle); border-radius: 5px; background: transparent; color: var(--color-danger); cursor: pointer; }
+.item-title { margin-top: 8px; font-size: 18px; font-weight: 600; }
+.item-period { margin-top: 4px; font-size: 14px; color: var(--text-secondary); }
+.item-desc { margin-top: 8px; font-size: 16px; line-height: 1.75; white-space: pre-wrap; }
+.item-checkbox { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 12px; font-size: 14px; cursor: pointer; }
+@media (max-width: 599px) {
+  .tip-card { padding: 14px; font-size: 14px; }
+  .add-form { padding: 20px 16px; }
+  .add-form h2 { font-size: 21px; }
+  .type-options { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .type-option { min-height: 48px; }
+  .actions :deep(.van-button) { min-height: 52px; font-size: 16px; }
+  .item-card { padding: 16px; }
 }
 </style>

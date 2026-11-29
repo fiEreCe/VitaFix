@@ -188,6 +188,35 @@ describe('AgentSummary', () => {
     expect(wrapper.text()).toContain('当前文本已再次编辑')
   })
 
+  it('reports adopted and pending decisions together without claiming nothing was adopted', async () => {
+    const wrapper = mountSummary()
+    await flushPromises()
+    expect(wrapper.get('.summary-status-msg').text()).toContain('1 条候选待决定')
+    expect(wrapper.get('.summary-status-msg').text()).toContain('已采用 2 条表达')
+    expect(wrapper.get('.summary-status-msg').text()).not.toContain('尚无已采用表达')
+  })
+
+  it('keeps zero expression counts, disabled copying and the original text explicit', async () => {
+    summary.mockResolvedValue({
+      ...structuredClone(summaryFixture),
+      state: 'evidence_ready',
+      totals: { taskCount: 5, completedCount: 0, adoptedCount: 0, decisionPendingCount: 0 },
+      tasks: summaryFixture.tasks.map(task => ({
+        ...task, state: 'pending', expressionKind: 'none', adopted: false, completed: false,
+        decisionPending: false, currentText: '', candidateText: '', verificationStatus: 'not_generated',
+        facts: [], risks: [], validation: null, riskAcknowledged: false,
+      })),
+    })
+    const wrapper = mountSummary()
+    await flushPromises()
+    expect(wrapper.findAll('.stat strong').map(item => item.text())).toEqual(['5', '0', '0', '0'])
+    expect(wrapper.findAll('.batch-btn').every(button => button.attributes('disabled') !== undefined)).toBe(true)
+    expect(wrapper.get('.candidate-section').text()).toContain('尚未生成可用表达')
+    expect(wrapper.get('.original-section').text()).toContain(summaryFixture.tasks[0].originalText)
+    expect(wrapper.get('.task-nav-item[aria-current="true"]').text()).toContain(summaryFixture.tasks[0].requirementText)
+    expect(writeText).not.toHaveBeenCalled()
+  })
+
   it('copies adopted results only, keeping risk content clearly marked', async () => {
     const wrapper = mountSummary()
     await flushPromises()

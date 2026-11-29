@@ -1,6 +1,7 @@
 <template>
-  <AppPage title="输入岗位 JD" description="先确认岗位原文，再进入简历匹配" back @back="$router.back()">
+  <AppPage class="forest-theme input-theme jd-theme" title="输入岗位 JD" description="先确认岗位原文，再进入简历匹配" back @back="router.back()">
     <div class="content reading-column">
+      <div class="input-accent" aria-hidden="true"></div>
       <!-- 方式选择 -->
       <div class="method-tabs" role="tablist" aria-label="输入方式">
         <button
@@ -39,7 +40,9 @@
         role="tabpanel"
         aria-labelledby="jd-method-tab-0"
       >
+        <label class="input-label" for="jd-original-text">岗位 JD 原文</label>
         <van-field
+          id="jd-original-text"
           v-model="jdText"
           type="textarea"
           placeholder="请粘贴岗位JD内容（Ctrl+V）"
@@ -66,7 +69,7 @@
           :disabled="ocrLoading"
         >
           <div v-if="!ocrLoading" class="upload-placeholder">
-            <van-icon name="photograph" size="40" color="#c8c9cc" />
+            <van-icon name="photograph" size="40" />
             <p>点击上传JD截图</p>
             <p class="upload-hint">支持 JPG / PNG 格式</p>
           </div>
@@ -77,8 +80,9 @@
         </van-uploader>
 
         <div v-if="ocrText" class="ocr-result">
-          <div class="ocr-label">✅ AI 识别结果（可编辑修改）：</div>
+          <label class="ocr-label" for="jd-ocr-text">AI 识别结果（可编辑修改）：</label>
           <van-field
+            id="jd-ocr-text"
             v-model="ocrText"
             type="textarea"
             rows="8"
@@ -91,20 +95,22 @@
       <!-- 底部操作 -->
       <div class="actions">
         <van-button
+          class="parse-button"
+          aria-describedby="jd-input-hint"
           type="primary"
           block
-          round
           :loading="submitting"
           :disabled="!canSubmit"
           @click="submitJD"
         >
           解析JD
         </van-button>
+        <p id="jd-input-hint" class="input-hint" role="status" aria-live="polite">{{ inputHint }}</p>
       </div>
     </div>
 
     <!-- 解析结果预览 -->
-    <van-action-sheet v-model:show="showResult" title="JD解析结果" :closeable="true">
+    <van-action-sheet class="forest-theme jd-result-sheet" v-model:show="showResult" title="JD解析结果" :closeable="true">
       <div class="parse-result">
         <div class="parse-item">
           <span class="parse-label">公司</span>
@@ -129,7 +135,7 @@
             <van-tag
               v-for="skill in parsedResult.skills"
               :key="skill"
-              color="#1989fa"
+              color="#2c5b48"
               plain
             >
               {{ skill }}
@@ -151,10 +157,10 @@
         </div>
 
         <div class="actions">
-          <van-button type="primary" block round @click="goNext">
+          <van-button type="primary" block @click="goNext">
             确认，填写简历
           </van-button>
-          <van-button plain block round @click="showResult = false" style="margin-top: 8px">
+          <van-button plain block @click="showResult = false" style="margin-top: 8px">
             返回修改
           </van-button>
         </div>
@@ -192,6 +198,14 @@ function activeText() {
 }
 
 const canSubmit = computed(() => Boolean(activeText()))
+const inputHint = computed(() => {
+  if (submitting.value) return '正在解析岗位描述，请稍候'
+  if (ocrLoading.value) return '正在识别截图文字，请稍候'
+  if (canSubmit.value) return '请确认岗位原文完整后再解析'
+  return method.value === 'text'
+    ? '填写岗位描述后即可解析'
+    : '上传截图并确认识别文字后即可解析'
+})
 
 function handleMethodKeydown(event) {
   const currentIndex = inputMethods.indexOf(method.value)
@@ -254,133 +268,4 @@ function goNext() {
 }
 </script>
 
-<style scoped>
-.content {
-  min-width: 0;
-}
-
-.method-tabs {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.method-tab {
-  flex: 1;
-  text-align: center;
-  min-height: 2.75rem;
-  padding: 0.625rem;
-  background: var(--bg-card);
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  border: 1px solid transparent;
-}
-
-.method-tab.active {
-  color: var(--color-primary);
-  border-color: var(--color-primary);
-  background: #f0f8ff;
-}
-
-.text-input-area :deep(.van-field) {
-  border-radius: var(--radius-md);
-}
-
-.upload-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 48px;
-  background: var(--bg-card);
-  border-radius: var(--radius-md);
-  border: 1px dashed #ddd;
-}
-
-.upload-placeholder p {
-  margin: 8px 0 0;
-  color: var(--text-secondary);
-  font-size: 14px;
-}
-
-.upload-hint {
-  font-size: 12px !important;
-  color: var(--text-disabled) !important;
-}
-
-.ocr-result {
-  margin-top: 16px;
-}
-
-.ocr-label {
-  font-size: 13px;
-  color: var(--text-secondary);
-  margin-bottom: 8px;
-}
-
-.actions {
-  margin-top: 24px;
-  padding: 0 0 24px;
-}
-
-/* 解析结果 */
-.parse-result {
-  padding: 16px;
-}
-
-.parse-item {
-  display: flex;
-  padding: 10px 0;
-  border-bottom: 1px solid #f5f5f5;
-  font-size: 14px;
-}
-
-.parse-label {
-  color: var(--text-secondary);
-  width: 80px;
-  flex-shrink: 0;
-}
-
-.parse-value {
-  color: var(--text-primary);
-  flex: 1;
-}
-
-.parse-section {
-  margin-top: 16px;
-}
-
-.parse-section-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin-bottom: 8px;
-}
-
-.tag-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.req-item {
-  font-size: 13px;
-  color: var(--text-secondary);
-  padding: 4px 0;
-  line-height: 1.5;
-}
-
-.no-data {
-  font-size: 13px;
-  color: var(--text-disabled);
-}
-
-@media (min-width: 56.25rem) {
-  .method-tab {
-    font-size: 15px;
-    padding: 12px;
-  }
-}
-</style>
+<style scoped src="../styles/input-page.css"></style>

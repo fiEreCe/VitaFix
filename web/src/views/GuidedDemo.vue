@@ -1,5 +1,6 @@
 <template>
   <AppPage
+    class="forest-theme workflow-theme demo-theme"
     title="引导演示"
     description="用静态示例走完一轮证据驱动优化"
     back
@@ -24,7 +25,7 @@
           }"
           :aria-current="index === current ? 'step' : undefined"
         >
-          <span class="demo-progress__number" aria-hidden="true">{{ index + 1 }}</span>
+          <span class="demo-progress__number" aria-hidden="true">{{ String(index + 1).padStart(2, '0') }}</span>
           <span>{{ step.title }}</span>
         </li>
       </ol>
@@ -65,6 +66,7 @@
             使用自己的材料
           </button>
         </div>
+        <p class="demo-hint">演示中的内容仅用于说明流程，不代表真实分析结果。</p>
       </div>
     </div>
   </AppPage>
@@ -99,6 +101,7 @@ const restart = () => {
 }
 </script>
 
+<style scoped src="../styles/workflow-page.css"></style>
 <style scoped>
 .demo-intro {
   margin-bottom: var(--spacing-xl);
@@ -111,8 +114,8 @@ const restart = () => {
 
 .demo-intro h2 {
   margin-top: var(--spacing-lg);
-  font-size: var(--type-title);
-  line-height: 1.15;
+  font-size: 32px;
+  line-height: 1.4;
   letter-spacing: -0.02em;
 }
 
@@ -124,8 +127,8 @@ const restart = () => {
 .demo-notice {
   padding: var(--spacing-md) var(--spacing-lg);
   color: var(--text-secondary);
-  background: var(--surface-subtle);
-  border-radius: var(--radius-md);
+  background: var(--surface-selected);
+  border-radius: 5px;
   font-size: var(--type-caption);
 }
 
@@ -144,8 +147,8 @@ const restart = () => {
   list-style: none;
   background: var(--surface-content);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  border-radius: 5px;
+
 }
 
 .demo-progress li {
@@ -153,22 +156,25 @@ const restart = () => {
   grid-template-columns: 2rem minmax(0, 1fr);
   gap: var(--spacing-md);
   align-items: center;
-  min-height: 3rem;
+  min-height: 4rem;
   padding: var(--spacing-sm) var(--spacing-md);
   color: var(--text-secondary);
-  border-radius: var(--radius-md);
-  font-size: var(--type-caption);
+  border-radius: 5px;
+  font-size: 16px;
   font-weight: 500;
 }
 
+.demo-progress li { border: 1px solid transparent; }
+
 .demo-progress li.is-active {
+  border-color: var(--color-primary);
   color: var(--text-primary);
   background: var(--surface-selected);
   font-weight: 650;
 }
 
 .demo-progress li.is-complete {
-  color: var(--color-success);
+  color: var(--color-primary);
   font-weight: 600;
 }
 
@@ -178,8 +184,8 @@ const restart = () => {
   width: 2rem;
   height: 2rem;
   color: inherit;
-  background: var(--surface-subtle);
-  border-radius: 50%;
+  background: var(--surface-selected);
+  border-radius: 5px;
 }
 
 .is-active .demo-progress__number {
@@ -189,7 +195,7 @@ const restart = () => {
 
 .is-complete .demo-progress__number {
   color: #fff;
-  background: var(--color-success);
+  background: var(--color-primary);
 }
 
 .demo-stage {
@@ -197,12 +203,12 @@ const restart = () => {
 }
 
 .demo-detail {
-  min-height: 13rem;
+  min-height: 300px;
   padding: clamp(1.25rem, 4vw, 2rem);
   background: var(--surface-content);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-md);
+  border-radius: 5px;
+
   animation: demo-detail-reveal var(--motion-reveal) var(--ease-out-fluid) both;
 }
 
@@ -213,7 +219,7 @@ const restart = () => {
 
 .demo-detail h3 {
   margin-top: var(--spacing-sm);
-  font-size: var(--type-headline);
+  font-size: 28px;
 }
 
 .demo-detail h3 + p {
@@ -236,8 +242,10 @@ const restart = () => {
 
 .demo-button {
   width: 100%;
+  min-height: 56px;
   padding: 0.75rem 1rem;
-  border-radius: 999px;
+  font-size: 18px;
+  border-radius: 5px;
   cursor: pointer;
   font-weight: 600;
 }
@@ -252,6 +260,15 @@ const restart = () => {
   color: var(--color-primary);
   background: transparent;
   border: 1px solid var(--border-strong);
+}
+
+.demo-hint { margin: 16px 0 0; font-size: 14px; color: var(--text-secondary); line-height: 1.7; }
+
+@media (max-width: 599px) {
+  .demo-intro h2 { font-size: 26px; }
+  .demo-detail { min-height: 240px; }
+  .demo-detail h3 { font-size: 24px; }
+  .demo-button { min-height: 52px; font-size: 16px; }
 }
 
 @keyframes demo-detail-reveal {

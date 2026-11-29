@@ -8,6 +8,7 @@ const webServer = {
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: '**/workbench-style-hmr.spec.js',
   outputDir: './test-results',
   fullyParallel: true,
   reporter: [['list'], ['html', { outputFolder: 'playwright-report', open: 'never' }]],

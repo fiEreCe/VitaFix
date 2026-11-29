@@ -11,6 +11,7 @@
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
     "test:e2e:workbench": "npm run build && playwright test --config playwright.workbench.config.js",
+    "test:e2e:hmr": "playwright test --config playwright.hmr.config.js",
     "preview": "vite preview"
   },
   "dependencies": {

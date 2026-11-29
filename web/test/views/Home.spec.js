@@ -84,7 +84,7 @@ describe('Home', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('证据驱动')
-    expect(wrapper.text()).toContain('事实安全')
+    expect(wrapper.get('#home-hero-title').text()).toBe('让每次简历修改都有依据')
     expect(wrapper.findAll('button').length).toBeGreaterThanOrEqual(2)
 
     const primary = wrapper.get('button[data-entry="analysis"]')
@@ -97,7 +97,13 @@ describe('Home', () => {
 
     await demo.trigger('click')
     expect(push).toHaveBeenCalledWith('/demo')
-    expect(wrapper.get('[aria-label="核心闭环"] ol').findAll('li')).toHaveLength(3)
+    const steps = wrapper.get('[aria-label="核心闭环"] ol').findAll('li')
+    expect(steps.map(step => step.get('strong').text())).toEqual(['看清岗位要求', '找到相关经历', '审核改写建议'])
+
+    const example = wrapper.get('[aria-label="岗位证据流程示例"]')
+    expect(example.text()).toContain('示例 · 仅用于说明流程')
+    expect(example.findAll('h3').map(stage => stage.text())).toEqual(['岗位要求', '真实经历', '建议修改'])
+    expect(example.text()).toContain('实习期间，参与用户调研')
 
     const historyLink = wrapper.get('a.history-card[href="/result/history-1"]')
     expect(historyLink.text()).toContain('前端工程师匹配分析')

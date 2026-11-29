@@ -1,0 +1,51 @@
+.resume-theme .content::after { top: 510px; }
+.tip-card { display: flex; align-items: center; gap: 14px; min-height: 66px; margin-bottom: 24px; padding: 16px 20px; border: 1px solid var(--border-subtle); border-radius: 5px; background: var(--surface-selected); color: var(--text-primary); font-size: 16px; line-height: 1.65; }
+.tip-card .van-icon { flex-shrink: 0; font-size: 23px; }
+.drop-zone { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 366px; padding: 32px; border: 1px dashed var(--border-strong); border-radius: 7px; background: white; color: var(--color-primary); text-align: center; cursor: pointer; }
+.file-input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.drop-zone:focus-within { border-color: var(--color-primary); box-shadow: var(--focus-ring); }
+.drop-zone.dragover, .drop-zone.has-file { border-color: var(--color-primary); background: var(--surface-selected); }
+.drop-zone.has-file { border-style: solid; }
+.drop-zone.is-uploading, .file-input:disabled { cursor: progress; }
+.drop-text { margin: 14px 0 6px; max-width: 100%; overflow-wrap: anywhere; font-size: 16px; line-height: 1.7; }
+.drop-hint { margin: 0; font-size: 14px; color: var(--text-secondary); }
+.parsed-section { margin-top: 24px; }
+.section-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin: 24px 0 12px; }
+.section-title { font-size: 20px; font-weight: 600; }
+.section-hint { color: var(--text-secondary); font-size: 14px; }
+.block-card { padding: 20px; margin-bottom: 16px; border: 1px solid var(--border-subtle); border-radius: 7px; background: white; }
+.block-card summary { cursor: pointer; font-weight: 600; }
+.block-card > p { font-size: 16px; line-height: 1.75; }
+.block-card :deep(.van-field) { padding-inline: 0; }
+.block-card :deep(.van-field__control) { font-size: 16px; line-height: 1.75; }
+.block-card :deep(.van-button) { min-height: 48px; border-radius: 5px; color: var(--color-primary); border-color: var(--border-strong); }
+.block-header { margin-bottom: 12px; font-size: 18px; font-weight: 600; }
+.block-item { padding: 12px 0; border-bottom: 1px solid var(--border-subtle); }
+.block-item:last-child { border-bottom: none; }
+.item-title { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.item-meta { margin: 4px 0; color: var(--text-secondary); font-size: 14px; }
+.item-desc { color: var(--text-secondary); font-size: 16px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.summary-text { margin: 0; }
+.bullet-list { margin: 6px 0 0; padding-left: 1.2em; font-size: 16px; line-height: 1.75; }
+.bullet-list li + li { margin-top: 6px; }
+.empty-hint, .layout-warning { padding: 16px; border: 1px solid #d9b875; border-radius: 7px; background: #f3ead3; color: #8a6528; font-size: 15px; line-height: 1.7; }
+.layout-warning { display: flex; align-items: flex-start; gap: 12px; margin: 20px 0; }
+.layout-warning > .van-icon { flex-shrink: 0; margin-top: 3px; font-size: 20px; }
+.layout-warning-body { min-width: 0; }
+.layout-warning-title { margin: 0 0 8px; font-weight: 600; }
+.layout-warning-text { margin: 0 0 12px; overflow-wrap: anywhere; }
+.layout-warning-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.layout-action { min-height: 44px; padding: 8px 12px; border: 1px solid #8a6528; border-radius: 5px; background: white; color: #8a6528; font-size: 14px; cursor: pointer; }
+.layout-action-primary { background: #8a6528; color: white; }
+.layout-confirm { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.layout-confirm input { accent-color: #2c5b48; }
+.action-row { margin-top: 16px; }
+@media (hover: hover) { .drop-zone:hover { border-color: var(--color-primary); background: var(--surface-selected); } }
+@media (max-width: 599px) {
+  .resume-theme .content::after { top: 500px; }
+  .tip-card { padding: 14px; gap: 10px; margin-bottom: 20px; font-size: 14px; align-items: flex-start; }
+  .tip-card .van-icon { margin-top: 2px; font-size: 20px; }
+  .drop-zone { padding: 24px 16px; }
+  .block-card { padding: 16px; }
+  .section-title { font-size: 18px; }
+}

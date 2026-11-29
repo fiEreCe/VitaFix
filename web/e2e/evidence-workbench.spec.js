@@ -81,6 +81,8 @@ test('input → evidence → local supplement → generation → edited audit �
   await api(request, 'patch', `/agent-sessions/${id}/tasks/task-1/local-facts/${localFactId}`, { text: '我访谈同学并按预约问题归类记录', correction: true, manual: true })
   task = await taskSettled(request, id)
   expect(task.candidate.verification.status).toBe('unavailable')
+  // The correction above bypasses the UI; reload to read the persisted server state.
+  await page.reload()
   await expect(page.getByRole('button', { name: '采用这条表达', exact: true })).toBeDisabled()
   await page.getByRole('button', { name: '编辑后检查', exact: true }).click()
   await page.locator('#expression-edit').fill('访谈同学并整理预约失败反馈，归类记录')
@@ -196,10 +198,28 @@ test('three-column layout: long requirement, seven evidence, sticky actions; ope
       return box.left >= owner.left - 1 && box.right <= owner.right + 1 && el.scrollWidth <= el.clientWidth + 1
     })
     expect(fits).toBeTruthy()
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+    const listLayout = await page.locator('.requirements').evaluate(el => {
+      const list = el.querySelector('.requirement-list')
+      const title = el.querySelector('.req-title')
+      const hint = el.querySelector('.scroll-hint')
+      return {
+        listBottom: list.getBoundingClientRect().bottom,
+        hintTop: hint.getBoundingClientRect().top,
+        columnBottom: el.getBoundingClientRect().bottom,
+        lineClamp: getComputedStyle(title).webkitLineClamp,
+        titleFits: title.scrollHeight <= title.clientHeight + 1,
+        contentInsideCard: title.getBoundingClientRect().bottom <= title.closest('.requirement-card').getBoundingClientRect().bottom,
+      }
+    })
+    expect(listLayout.titleFits).toBeTruthy()
+    expect(listLayout.contentInsideCard).toBeTruthy()
+    expect(listLayout.lineClamp).toBe('none')
+    expect(listLayout.hintTop - listLayout.listBottom).toBeLessThan(20)
+    expect(listLayout.columnBottom - listLayout.listBottom).toBeLessThan(70)
+    await page.getByRole('button', { name: '生成候选表达', exact: true }).scrollIntoViewIfNeeded()
     const generateBox = await page.getByRole('button', { name: '生成候选表达', exact: true }).boundingBox()
     expect(generateBox.y + generateBox.height).toBeLessThanOrEqual(1000)
-    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.locator('.detail-actions').evaluate(el => { el.scrollTop = 0 })
     await page.screenshot({ path: 'e2e/screenshots/workbench-layout-desktop-1440.png', fullPage: true })
     await page.setViewportSize({ width: 1024, height: 900 })
     expect(await columns()).toBe(2)

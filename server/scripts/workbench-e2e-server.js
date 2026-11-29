@@ -42,7 +42,11 @@ function modelReply(prompt) {
         reason: chosen?.reason || '当前材料未找到支持证据', evidenceUnitIds: chosen ? [chosen.unitId] : [],
         missingAspectIds: relation === 'direct' ? [] : ['aspect-1'], aspectRelations: [{ aspectId: 'aspect-1', relation }] };
     }
-    if (stage === 'answer') return { quality: input.answer.includes('没有做过') ? 'not_done' : input.answer.includes('记不清') ? 'unknown' : 'relevant', sourceQuote: input.answer, nextQuestion: null };
+    if (stage === 'answer') {
+      // Both question generation and answer assessment use WORKBENCH:answer.
+      if (typeof input.answer !== 'string') return { nextQuestion: '', focusAspectId: null };
+      return { quality: input.answer.includes('没有做过') ? 'not_done' : input.answer.includes('记不清') ? 'unknown' : 'relevant', sourceQuote: input.answer, nextQuestion: null };
+    }
     if (stage === 'revision') {
       const fact = input.facts.find(f => f.unitId === input.target.id);
       return { text: input.target.sourceText.replace(/^\s*[-•]\s*/, ''), targetUnitId: input.target.id, factRefs: [fact.id], claims: [{ text: input.target.sourceText, factRefs: [fact.id] }], rationale: '保留原场景与职责范围', limitations: [] };

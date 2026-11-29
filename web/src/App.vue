@@ -10,6 +10,7 @@
 @import url('./styles/variables.css');
 @import url('./styles/base.css');
 @import url('./styles/layout.css');
+@import url('./styles/forest-theme.css');
 
 /* Vant 组件全局样式覆盖 */
 :root {

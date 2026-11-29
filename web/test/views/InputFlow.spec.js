@@ -5,6 +5,7 @@ import { nextTick } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import JdInput from '../../src/views/JdInput.vue'
+import { jdApi } from '../../src/api'
 import ResumeInput from '../../src/views/ResumeInput.vue'
 import { saveAgentRecovery } from '../../src/utils/agentRecovery.js'
 
@@ -63,6 +64,7 @@ describe('input flow semantics', () => {
     supplementUpsert.mockReset()
     agentCreate.mockReset()
     agentStart.mockReset()
+    jdApi.create.mockReset()
     localStorage.clear()
     Object.keys(routeQuery).forEach((key) => delete routeQuery[key])
     routeQuery.jdId = 'jd-1'
@@ -110,6 +112,31 @@ describe('input flow semantics', () => {
     await expectRovingTabs(JdInput, 'jd-method')
   })
 
+  it('explains the JD input and parsing states without losing text when parsing fails', async () => {
+    const wrapper = mount(JdInput)
+    expect(wrapper.get('#jd-input-hint').text()).toBe('填写岗位描述后即可解析')
+
+    await wrapper.findAll('[role="tab"]')[1].trigger('click')
+    expect(wrapper.get('#jd-input-hint').text()).toBe('上传截图并确认识别文字后即可解析')
+
+    await wrapper.findAll('[role="tab"]')[0].trigger('click')
+    wrapper.vm.jdText = '负责用户研究、需求分析和原型设计。'
+    await nextTick()
+    expect(wrapper.get('#jd-input-hint').text()).toBe('请确认岗位原文完整后再解析')
+
+    let rejectParse
+    jdApi.create.mockReturnValueOnce(new Promise((resolve, reject) => { rejectParse = reject }))
+    const pending = wrapper.vm.submitJD()
+    await nextTick()
+    expect(wrapper.get('#jd-input-hint').text()).toBe('正在解析岗位描述，请稍候')
+    rejectParse(new Error('服务暂时不可用'))
+    await pending
+    await flushPromises()
+    expect(wrapper.vm.jdText).toBe('负责用户研究、需求分析和原型设计。')
+    expect(wrapper.get('#jd-input-hint').text()).toBe('请确认岗位原文完整后再解析')
+    wrapper.unmount()
+  })
+
   it('implements roving keyboard focus for resume input methods', async () => {
     await expectRovingTabs(ResumeInput, 'resume-method')
   })
@@ -134,7 +161,7 @@ describe('input flow semantics', () => {
     const source = readFileSync(resolve('src/views/ResumeInput.vue'), 'utf8')
     expect(source).not.toMatch(/<label[\s\S]*?@keydown/)
     expect(source).toMatch(/<input[\s\S]*?:disabled="processing"/)
-    expect(source).toMatch(/\.drop-zone:focus-within/)
+    expect(readFileSync(resolve('src/styles/resume-input.css'), 'utf8')).toMatch(/\.drop-zone:focus-within/)
   })
 
   it('ignores a dropped file while a resume upload is already pending', async () => {

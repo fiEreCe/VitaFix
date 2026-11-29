@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head><meta charset="UTF-8" /><title>工作台样式热更新回归</title></head>
+  <body>
+    <div id="app"></div>
+    <script type="module">
+      import { createApp } from 'vue'
+      import Probe from './StyleProbe.vue'
+      import '/src/styles/forest-theme.css'
+      createApp(Probe).mount('#app')
+    </script>
+  </body>
+</html>

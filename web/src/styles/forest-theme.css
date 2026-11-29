@@ -1,0 +1,31 @@
+/* Opt-in shared theme. Pages outside .forest-theme keep their existing styles. */
+.forest-theme {
+  --color-primary: #2c5b48;
+  --surface-page: #f5f1e7;
+  --surface-content: #fff;
+  --surface-selected: #e6eddf;
+  --text-primary: #173d35;
+  --text-secondary: #49594f;
+  --text-disabled: #687269;
+  --border-subtle: #d5dccf;
+  --border-strong: #9bad9b;
+  --focus-ring: 0 0 0 3px #2c5b4833;
+  --van-primary-color: #2c5b48;
+  --van-text-color: #173d35;
+  --van-text-color-2: #49594f;
+  --van-text-color-3: #687269;
+  --van-border-color: #d5dccf;
+  --van-button-primary-background: #2c5b48;
+  --van-button-primary-border-color: #2c5b48;
+  --van-button-default-color: #173d35;
+  --van-button-default-border-color: #9bad9b;
+  --van-button-border-radius: 5px;
+  --van-button-round-border-radius: 5px;
+  --van-field-label-color: #49594f;
+  --van-field-input-text-color: #173d35;
+  --van-field-placeholder-text-color: #687269;
+  --van-loading-text-color: #49594f;
+  --van-action-sheet-header-text-color: #173d35;
+  color: var(--text-primary);
+  background: var(--surface-page);
+}

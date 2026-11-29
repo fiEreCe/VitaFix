@@ -1,0 +1,28 @@
+.analysis-theme :deep(.app-chrome) { position: relative; background: var(--surface-page); backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 1px solid var(--border-subtle); }
+.analysis-theme :deep(.app-chrome__inner) { width: calc(100% - 6rem); max-width: 1344px; min-height: 128px; padding: 24px 0; gap: 28px; }
+.analysis-theme :deep(.app-chrome__title h1) { font-size: 32px; font-weight: 700; line-height: 1.4; }
+.analysis-theme :deep(.app-chrome__description) { font-size: 20px; line-height: 1.6; }
+.analysis-theme :deep(.icon-button) { width: 68px; height: 68px; border: 1px solid var(--border-strong); border-radius: 10px; background: transparent; font-size: 36px; }
+.analysis-theme :deep(.icon-button:focus-visible) { outline: 2px solid var(--color-primary); outline-offset: 3px; box-shadow: var(--focus-ring); }
+.analysis-theme :deep(.app-page__main) { width: calc(100% - 6rem); max-width: 1344px; padding: 72px 0 64px; }
+.analysis-theme .workbench-content { max-width: none; padding: 0; }
+.analysis-theme .analysis-failed { border-radius: 7px; padding: 40px; }
+.analysis-theme .analysis-failed h2 { overflow-wrap: anywhere; }
+.analysis-theme .error-banner { background: #faece7; color: #a63d32; border-radius: 5px; }
+.analysis-theme .analysis-failed button.primary { padding: 10px 16px; background: var(--color-primary); border: 1px solid var(--color-primary); color: white; border-radius: 5px; min-height: 48px; cursor: pointer; }
+.analysis-theme button:focus-visible { outline-color: var(--color-primary); }
+@media (max-width: 1099px) {
+  .analysis-theme :deep(.app-chrome__inner) { width: calc(100% - 3rem); gap: 20px; min-height: 112px; }
+  .analysis-theme :deep(.app-page__main) { width: calc(100% - 3rem); padding-top: 40px; }
+  .analysis-theme :deep(.app-chrome__title h1) { font-size: 28px; }
+  .analysis-theme :deep(.app-chrome__description) { font-size: 17px; }
+}
+@media (max-width: 599px) {
+  .analysis-theme :deep(.app-chrome__inner) { width: calc(100% - 2rem); gap: 12px; min-height: 96px; grid-template-columns: auto minmax(0, 1fr); }
+  .analysis-theme :deep(.app-chrome__actions) { display: none; }
+  .analysis-theme :deep(.icon-button) { width: 44px; height: 48px; border-radius: 7px; font-size: 27px; }
+  .analysis-theme :deep(.app-chrome__title h1) { font-size: 23px; }
+  .analysis-theme :deep(.app-chrome__description) { font-size: 13px; }
+  .analysis-theme :deep(.app-page__main) { width: calc(100% - 2rem); padding-top: 24px; }
+  .analysis-theme .analysis-failed { padding: 24px; }
+}

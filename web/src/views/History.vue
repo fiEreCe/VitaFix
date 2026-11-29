@@ -1,13 +1,19 @@
 <template>
   <AppPage
-    class="history-page"
+    class="forest-theme workflow-theme history-page"
     title="历史记录"
     description="回看、命名和管理岗位匹配分析与证据优化记录。"
     back
     @back="router.back()"
   >
 
-    <p class="retention-note">记录自创建起保留 7 天，材料自导入起满 7 天且无记录引用时清理；服务启动及每 24 小时执行清理。删除本次记录及独占材料，共享材料保留。</p>
+    <div class="retention-note" role="note">
+      <van-icon name="clock-o" aria-hidden="true" />
+      <div>
+        <p>记录自创建起保留 7 天，材料自导入起满 7 天且无记录引用时清理。</p>
+        <p>服务启动及每 24 小时执行清理。删除本次记录及独占材料，共享材料保留。</p>
+      </div>
+    </div>
     <StatusPanel v-if="loading" kind="loading" title="正在加载历史记录" />
 
     <StatusPanel
@@ -26,7 +32,9 @@
       message="完成一次岗位匹配分析或证据优化后，记录会出现在这里。"
     />
 
-    <div v-else class="list">
+    <section v-else aria-labelledby="history-list-title">
+    <h2 id="history-list-title">全部记录</h2>
+    <div class="list">
       <div v-for="item in list" :key="entityKey(item)" class="history-card">
         <button
           class="history-row__open"
@@ -50,8 +58,8 @@
               <div class="agent-progress">{{ taskProgress(item).text }}</div>
             </template>
             <template v-else>
-              <div class="score-num" :style="{ color: getGradeColor(item.score) }">{{ item.score }}</div>
-              <div class="score-grade" :style="{ color: getGradeColor(item.score) }">{{ item.grade }}</div>
+              <div class="score-num" :class="{ 'score-warning': item.score >= 60 && item.score < 75, 'score-risk': item.score < 60 }">{{ item.score }}</div>
+              <div class="score-grade" :class="{ 'score-warning': item.score >= 60 && item.score < 75, 'score-risk': item.score < 60 }">{{ item.grade }}</div>
             </template>
           </div>
         </button>
@@ -65,7 +73,6 @@
           >
             汇总
           </button>
-          <template>
             <button
               v-if="item.type !== 'agent'"
               class="edit-btn"
@@ -73,28 +80,29 @@
               :aria-label="`重命名分析：${item.name}`"
               @click="startEdit(item)"
             >
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-                <path d="M10.5 1.5l2 2L4.5 11.5l-2.5.5.5-2.5L10.5 1.5z" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
+              重命名
             </button>
             <button
               class="card-delete"
               type="button"
-              :aria-label="`删除分析：${item.name}`"
+              :aria-label="item.type === 'agent' ? `删除优化会话：${item.title || '简历优化会话'}` : `删除分析：${item.name}`"
               @click="confirmDelete(item)"
             >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M3 4h10M6 4V2.5a.5.5 0 01.5-.5h3a.5.5 0 01.5.5V4M13 4v9.5a.5.5 0 01-.5.5h-9a.5.5 0 01-.5-.5V4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
               <path d="M6.5 7v4M9.5 7v4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
             </svg>
+            删除
             </button>
-          </template>
         </div>
       </div>
     </div>
+    <p class="history-footnote">记录中的材料与表达以实际会话为准</p>
+    </section>
 
     <!-- 编辑名称弹窗 -->
     <van-dialog
+      class="forest-theme history-dialog"
       v-model:show="showEdit"
       title="修改名称"
       show-cancel-button
@@ -115,7 +123,7 @@
 import { ref, onMounted } from 'vue'
 import { showToast, showConfirmDialog } from 'vant'
 import { agentSessionApi, historyApi } from '../api'
-import { formatDate, getGradeColor } from '../utils/format'
+import { formatDate } from '../utils/format'
 import {
   entityKey,
   sessionStateLabel,
@@ -200,6 +208,9 @@ async function saveName() {
 
 function confirmDelete(item) {
   showConfirmDialog({
+    className: 'forest-theme history-dialog',
+    confirmButtonColor: '#A63D32',
+    cancelButtonColor: '#49594F',
     title: '确认删除',
     message: '删除本次记录的结果、快照和内嵌事实及属于你的独占材料；其他记录引用的共享材料继续保留。',
   }).then(async () => {
@@ -217,169 +228,54 @@ function confirmDelete(item) {
 }
 </script>
 
+<style scoped src="../styles/workflow-page.css"></style>
 <style scoped>
-.history-page {
-  min-height: 100vh;
-  background: var(--bg-page);
-}
 
-.loading-state {
-  display: flex;
-  justify-content: center;
-  padding: 60px 0;
+.retention-note { display: flex; align-items: center; gap: 20px; margin: 0 0 28px; padding: 20px 24px; background: var(--surface-selected); border-radius: 5px; }
+.retention-note > .van-icon { flex-shrink: 0; font-size: 28px; }
+.retention-note p { margin: 0; font-size: 14px; line-height: 1.8; }
+#history-list-title { margin: 0 0 20px; font-size: 27px; }
+.list { background: var(--surface-content); border: 1px solid var(--border-strong); border-radius: 7px; }
+.history-card { display: flex; align-items: center; min-width: 0; padding: 24px 28px; gap: 24px; }
+.history-card + .history-card { border-top: 1px solid var(--border-subtle); }
+.history-row__open { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 24px; min-width: 0; min-height: 84px; padding: 0; color: inherit; text-align: left; border: 0; background: transparent; cursor: pointer; }
+.history-row__open:hover .card-name { color: var(--color-primary); text-decoration: underline; text-underline-offset: 4px; }
+.card-left { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.card-name { display: block; color: var(--text-primary); font-size: 20px; line-height: 1.5; font-weight: 650; }
+.type-pill { display: inline-block; margin: 0 12px 4px 0; padding: 3px 10px; background: var(--surface-selected); color: var(--color-primary); border-radius: 4px; font-size: 14px; font-weight: 500; vertical-align: middle; }
+.card-meta, .card-time { margin-top: 4px; color: var(--text-secondary); font-size: 14px; line-height: 1.65; }
+.card-right { flex-shrink: 0; width: 152px; border-left: 1px solid var(--border-subtle); padding-left: 24px; text-align: left; }
+.agent-state { display: inline-block; padding: 3px 10px; color: var(--text-secondary); background: var(--surface-selected); border-radius: 4px; font-size: 14px; }
+.agent-progress { margin-top: 8px; font-size: 14px; color: var(--text-secondary); }
+.score-num { font-size: 36px; line-height: 1.25; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--color-primary); }
+.score-grade { margin-top: 4px; font-size: 14px; color: var(--color-primary); }
+.score-warning { color: var(--color-warning); }
+.score-risk { color: var(--color-danger); }
+.history-row__actions { display: flex; align-items: center; gap: 12px; flex-shrink: 0; border-left: 1px solid var(--border-subtle); padding-left: 24px; }
+.summary-btn, .edit-btn, .card-delete { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 80px; min-height: 48px; padding: 10px 14px; color: var(--color-primary); border: 1px solid var(--border-strong); background: transparent; border-radius: 5px; font-size: 16px; font-weight: 600; cursor: pointer; }
+.card-delete { color: var(--color-danger); }
+.history-footnote { margin: 24px 0 0; font-size: 14px; color: var(--text-secondary); }
+:global(.history-dialog.forest-theme) { --van-dialog-confirm-button-text-color: #2c5b48; --van-dialog-cancel-button-text-color: #49594f; --van-dialog-header-font-weight: 650; --van-field-label-color: #49594f; background: #fff; border: 1px solid #9bad9b; border-radius: 7px; color: #173d35; }
+:global(.history-dialog .van-button:focus-visible), :global(.history-dialog input:focus-visible) { outline: 2px solid #2c5b48; outline-offset: -3px; }
+:global(.history-dialog .van-field) { padding: 20px 24px; }
+@media (max-width: 1099px) {
+  .history-card { padding: 20px; gap: 16px; }
+  .history-row__open { gap: 16px; }
+  .card-right { width: 116px; padding-left: 16px; }
+  .history-row__actions { flex-direction: column; padding-left: 16px; gap: 8px; }
 }
-
-.empty-state {
-  padding: 60px 24px;
-  text-align: center;
-}
-
-.empty-text {
-  font-size: 15px;
-  color: var(--text-secondary);
-  margin: 0;
-}
-
-.list {
-  width: min(100%, var(--workspace-max));
-  margin: 0 auto;
-  padding: 8px 16px 24px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-}
-
-.history-card {
-  background: var(--bg-card);
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  box-shadow: var(--shadow-sm);
-  overflow: hidden;
-}
-
-.history-row__open {
-  flex: 1;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 14px 16px;
-  cursor: pointer;
-  min-width: 0;
-  color: inherit;
-  text-align: left;
-  border: 0;
-  background: transparent;
-}
-
-.history-row__actions {
-  align-self: stretch;
-  display: flex;
-  align-items: center;
-  border-left: 1px solid var(--border-subtle);
-}
-
-.card-delete,
-.edit-btn {
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 10px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  border: 0;
-  background: transparent;
-}
-
-.card-left {
-  flex: 1;
-  min-width: 0;
-  margin-right: 12px;
-}
-
-.card-name {
-  display: block;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.type-pill {
-  display: inline-block;
-  margin-right: 6px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--surface-selected, #eef5ff);
-  color: var(--color-primary);
-  font-size: 11px;
-  font-weight: 600;
-  vertical-align: 1px;
-}
-
-.agent-state {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-primary);
-}
-
-.agent-progress {
-  margin-top: 3px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-
-.summary-btn {
-  flex-shrink: 0;
-  min-width: 52px;
-  min-height: 44px;
-  padding: 10px 8px;
-  color: var(--color-primary);
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.card-meta {
-  font-size: 13px;
-  color: var(--text-secondary);
-  margin-top: 3px;
-}
-
-.card-time {
-  font-size: 12px;
-  color: var(--text-disabled);
-  margin-top: 2px;
-}
-
-.card-right {
-  text-align: center;
-  flex-shrink: 0;
-}
-
-.score-num {
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-
-.score-grade {
-  font-size: 12px;
-  margin-top: 2px;
-}
-
-@media (min-width: 56.25rem) {
-  .list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 16px 32px 32px;
-  }
+@media (max-width: 599px) {
+  .retention-note { align-items: flex-start; gap: 12px; padding: 16px; margin-bottom: 24px; }
+  .retention-note > .van-icon { font-size: 22px; margin-top: 3px; }
+  #history-list-title { font-size: 23px; margin-bottom: 16px; }
+  .history-card { flex-direction: column; align-items: stretch; padding: 20px 16px; gap: 16px; }
+  .history-row__open { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .card-name { font-size: 18px; }
+  .type-pill { display: table; margin-bottom: 8px; }
+  .card-right { display: flex; align-items: center; gap: 12px; width: 100%; padding: 0; border: 0; }
+  .agent-progress, .score-grade { margin: 0; }
+  .score-num { font-size: 28px; }
+  .history-row__actions { flex-direction: row; justify-content: flex-end; border: 0; border-top: 1px solid var(--border-subtle); padding: 12px 0 0; }
+  .summary-btn, .edit-btn, .card-delete { min-height: 44px; font-size: 14px; }
 }
 </style>

@@ -1,5 +1,5 @@
 <template>
-  <AppPage title="证据匹配工作台" description="看清经历依据，逐条完善岗位表达" back @back="router.back()">
+  <AppPage class="forest-theme" :class="{ 'analysis-theme': analyzing || failed, 'workbench-theme': !analyzing && !failed }" title="证据匹配工作台" description="看清经历依据，逐条完善岗位表达" back @back="router.back()">
     <template #actions>
       <div v-if="!analyzing && !failed" class="toolbar">
         <p>共 {{ session.tasks.length }} 条岗位要求 · {{ completedCount }} 条已处理</p>
@@ -8,23 +8,13 @@
     </template>
     <div class="workbench-content">
       <p v-if="error" role="alert" class="error-banner">{{ error }} <button @click="refresh">重新加载</button></p>
-      <section v-if="analyzing || failed" class="panel progress" aria-live="polite">
-        <template v-if="analyzing">
-          <p class="eyebrow">正在分析你的材料</p>
-          <h2>{{ session.analysisProgress?.message || '正在读取岗位与简历' }}</h2>
-          <ol class="stages">
-            <li v-for="stage in stages" :key="stage.key" :class="{ current: session.analysisProgress?.stage === stage.key }">{{ stage.text }}</li>
-          </ol>
-          <p v-if="session.analysisProgress?.batchCount">本项已处理 {{ session.analysisProgress.batch }} / {{ session.analysisProgress.batchCount }} 批经历</p>
-          <p class="muted">完成全部分析后即可操作。离开页面后，分析会继续运行。</p>
-        </template>
-        <template v-else>
+      <AnalysisProgressPanel v-if="analyzing" :progress="session.analysisProgress" :state="session.state" :stages="stages" />
+      <section v-else-if="failed" class="panel progress analysis-failed" aria-live="polite">
           <p class="eyebrow">分析未完成</p>
           <h2>「{{ failedStageLabel }}」没有完成，已完成的步骤会保留。</h2>
           <p role="alert">{{ analysisErrorText }}</p>
           <p v-if="finishedCount !== null" class="muted">已完成 {{ finishedCount }} / {{ session.tasks.length }} 条岗位要求。</p>
           <button class="primary" :disabled="retrying" @click="start">{{ retrying ? '正在重试…' : '重试分析' }}</button>
-        </template>
       </section>
       <template v-else>
         <div class="main-layout">
@@ -36,12 +26,14 @@
         <div class="workspace">
           <nav class="requirements" aria-label="岗位要求列表">
             <h3 class="column-title">岗位要求（共 {{ session.tasks.length }} 条）</h3>
+            <div class="requirement-list">
             <button v-for="(item, index) in session.tasks" :key="item.id" class="requirement-card" :class="{ selected: task?.id === item.id }" :aria-current="task?.id === item.id ? 'true' : undefined" @click="selectTask(item.id)">
               <span class="req-index">{{ String(index + 1).padStart(2, '0') }}</span>
               <strong class="req-title">{{ requirement(item).sourceText }}</strong>
               <span class="relation" :data-relation="item.relation">{{ label(item.relation) }}</span>
               <span v-if="done(item)" class="muted req-done">已处理</span>
             </button>
+            </div>
             <p v-if="session.tasks.length > 3" class="muted scroll-hint">↓ 继续滚动查看更多要求</p>
           </nav>
           <section v-if="task" ref="detailElement" class="detail-middle" aria-label="岗位依据与证据">
@@ -214,6 +206,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppPage from '../ui/AppPage.vue'
+import AnalysisProgressPanel from './AnalysisProgressPanel.vue'
 import { agentSessionApi } from '../../api'
 import { copyText, verificationLabel } from '../../utils/agent'
 import { clearAgentRecovery } from '../../utils/agentRecovery'
@@ -302,8 +295,9 @@ const candidateFacts = computed(() => {
   return [...session.value.documentUnits.map(u => ({ ...u, id: `fact-${u.id}` })), ...localFacts.value].filter(f => refs.includes(f.id))
 })
 const stages = computed(() => [
-  { key: 'parsing', text: '读取岗位与简历' }, { key: 'retrieving', text: '查找相关经历' }, { key: 'judging', text: '判断证据关系' },
-  ...(session.value.tasks.some(t => t.retrieval?.round2?.candidateUnitIds?.length) ? [{ key: 'supplementary_search', text: '补查未找到证据的要求' }] : []),
+  { key: 'parsing', text: '读取岗位与简历' }, { key: 'retrieving', text: '查找相关经历' },
+  { key: 'judging', text: '判断证据关系', complete: session.value.tasks.length > 0 && session.value.tasks.every(t => t.evaluationState === 'completed') },
+  ...(session.value.tasks.some(t => t.retrieval?.round2?.candidateUnitIds?.length) ? [{ key: 'supplementary_search', text: '补查未找到证据的要求', waitingText: '按需补查' }] : []),
 ])
 function selectTask(taskId) {
   selectedId.value = taskId; expanded.value = false; editing.value = false; answer.value = ''; manualIds.value = []; error.value = ''; copyHint.value = ''; evidenceOverrides.value = {}
@@ -346,85 +340,5 @@ onMounted(poll)
 onBeforeUnmount(() => { disposed = true; clearTimeout(timer) })
 </script>
 
-<style scoped>
-.workbench-content{width:100%;max-width:var(--workspace-max,1380px);margin:0 auto;padding:20px;box-sizing:border-box}
-.toolbar{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
-.toolbar p{margin:0;font-size:13px;color:var(--text-secondary,#6b7280)}
-.toolbar a{color:#1769b5;font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap}
-.main-layout{width:100%;max-width:1040px;margin:0 auto}
-.conclusion-strip{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 20px;margin-bottom:18px;background:var(--surface-content,#fff);border:1px solid var(--border-subtle,#e5e7eb);border-radius:14px}
-.strip-label{font-weight:700}
-.strip-reason{margin:0;flex:1;min-width:220px;line-height:1.7}
-.workspace{display:grid;grid-template-columns:minmax(230px,280px) minmax(0,1fr) minmax(315px,355px);grid-template-areas:"req basis actions";gap:20px;align-items:start}
-.requirements{grid-area:req;display:grid;gap:10px;align-content:start;position:sticky;top:5.5rem;max-height:calc(100vh - 6.5rem);overflow-y:auto;padding:2px}
-.column-title{font-size:15px;margin:0 0 4px}
-.requirement-card{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:start;text-align:left;width:100%;padding:12px 14px;background:var(--surface-content,#fff);border:1px solid var(--border-subtle,#ddd);border-radius:12px;color:inherit;cursor:pointer;min-width:0}
-.requirement-card.selected{border-color:var(--color-primary,#1989fa);box-shadow:0 0 0 1px var(--color-primary,#1989fa);background:var(--surface-subtle,#f7f8fa)}
-.req-index{font-size:12px;font-weight:700;color:var(--text-secondary,#777);padding-top:2px}
-.req-title{font-size:13px;line-height:1.6;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.requirement-card .relation,.req-done{grid-column:2}
-.scroll-hint{margin:4px 0 0;text-align:center}
-.detail-middle{grid-area:basis;display:grid;gap:16px;min-width:0}
-.detail-actions{grid-area:actions;display:grid;gap:16px;min-width:0;position:sticky;top:5.5rem;max-height:calc(100vh - 6.5rem);overflow-y:auto;padding:2px}
-.panel{padding:24px;background:var(--surface-content,#fff);border:1px solid var(--border-subtle,#e5e7eb);border-radius:18px;min-width:0}
-.panel h2{font-size:20px;line-height:1.55;margin:0 0 14px}
-.panel h3{font-size:16px;margin:0 0 14px}
-.panel p{line-height:1.7}
-.basis-card{padding:14px 16px;border:1px solid var(--border-subtle,#e5e7eb);border-radius:12px;background:var(--surface-subtle,#f7f8fa);margin-bottom:12px}
-.basis-card .eyebrow{margin:0 0 6px}
-.basis-card h2{font-size:16px;margin:0}
-.aspect-row{display:flex;gap:8px;align-items:flex-start;line-height:1.7;margin:8px 0;overflow-wrap:anywhere}
-.aspect-label{flex-shrink:0;font-size:12px;line-height:1.5;padding:4px 9px;border-radius:6px;background:#f1f2f5;color:#596273}
-.relation{display:inline-flex;justify-self:start;align-items:center;font-size:12px;line-height:1.5;padding:4px 9px;border-radius:6px;background:#f1f2f5;color:#596273}
-.relation[data-relation=direct]{background:#e8f7ec;color:#237c43}
-.relation[data-relation=partial]{background:#fff4de;color:#8a5e08}
-.relation[data-relation=transferable]{background:#edf0ff;color:#5555aa}
-.relation[data-relation=pending]{background:#eaf4ff;color:#286da0}
-.muted{color:var(--text-secondary,#6b7280);font-size:13px}
-.eyebrow{font-size:12px;color:var(--text-secondary,#777);margin:0 0 8px}
-.evidence{border:1px solid var(--border-subtle,#e5e7eb);border-radius:12px;margin-bottom:10px;overflow:hidden}
-.evidence-toggle{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:10px 14px;border:0;border-radius:0;background:var(--surface-content,#fff);text-align:left}
-.evidence-toggle strong{flex:1;min-width:0;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
-.evidence-time{flex-shrink:0}
-.evidence-toggle .relation{flex-shrink:0}
-.caret{font-size:10px;color:var(--text-secondary,#777)}
-.evidence-body{padding:0 14px 14px;border-top:1px solid var(--border-subtle,#e5e7eb)}
-.evidence-label{font-size:13px;font-weight:600;margin:10px 0 4px}
-.evidence-links{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:8px}
-.linklike{min-height:0;padding:0;border:0;background:none;color:#1769b5;font-size:13px;text-decoration:underline;cursor:pointer}
-.evidence-links summary{color:#1769b5}
-.analysis-log{margin:0;padding-left:20px;line-height:1.8}
-blockquote{white-space:pre-wrap;margin:12px 0;padding:12px 16px;background:var(--surface-subtle,#f7f8fa);border-left:3px solid #c4cddd;font-size:14px;line-height:1.8;overflow-wrap:anywhere}
-button,select,textarea{font:inherit}
-button:not(.requirement-card):not(.evidence-toggle):not(.linklike){min-height:40px;padding:9px 14px;border:1px solid var(--border-subtle,#ddd);border-radius:9px;background:var(--surface-content,#fff);color:inherit;cursor:pointer}
-button.primary{background:#1769b5;color:white;border-color:#1769b5}
-button:disabled{opacity:.45;cursor:default}
-button:focus-visible,summary:focus-visible{outline:2px solid #1769b5;outline-offset:3px}
-textarea,select{width:100%;box-sizing:border-box;border:1px solid var(--border-subtle,#ccd1d8);border-radius:9px;padding:12px;background:var(--surface-content,#fff);color:inherit;font-size:14px;line-height:1.6;min-width:0}
-textarea{resize:vertical}
-select{margin:8px 0;white-space:normal}
-label{font-size:13px}
-.actions{display:flex;align-items:center;justify-content:flex-start;gap:10px;flex-wrap:wrap;margin-top:12px}
-.manual-selection,.local-fact{margin-top:18px}
-summary{cursor:pointer;font-size:13px;line-height:1.7}
-.check-row{display:flex;gap:9px;align-items:flex-start;padding:10px 0;line-height:1.6}
-.check-row input{flex-shrink:0;margin-top:5px}
-.error-banner{padding:12px;background:#fff3e6;color:#8a4d09;border-radius:10px}
-.stages{padding-left:22px;color:#777;line-height:2}
-.stages .current{color:#1769b5;font-weight:600}
-.selected-expression{margin-top:20px;padding:16px;background:#eef8f1;border-radius:12px}
-.copyable{user-select:text;white-space:pre-wrap;overflow-wrap:anywhere}
-.editor{margin-top:16px}
-.candidate{font-size:16px}
-.question-context{padding:12px 16px;background:#f0f7ff;border-radius:10px;margin-bottom:12px;border-left:3px solid #1989fa}.question-context p{margin:4px 0}
-.local-facts-list{margin-top:16px;padding-top:12px;border-top:1px solid var(--border-subtle,#eee)}.local-fact{padding:12px;background:var(--surface-subtle,#f9fafb);border-radius:8px;margin-bottom:8px}.local-fact p{margin:6px 0}.local-fact textarea{margin:8px 0}
-.answer-history{margin-top:16px}.history-item{padding:10px 0;border-bottom:1px solid var(--border-subtle,#eee)}.history-item:last-child{border-bottom:0}
-.candidate-card{padding:16px;border-radius:12px;margin:12px 0;border:1px solid var(--border-subtle,#e5e7eb)}.candidate-card.verification-passed{border-color:#237c43;background:#f8fdf9}.candidate-card.verification-warning{border-color:#8a5e08;background:#fffbf5}.candidate-card.verification-blocked{border-color:#c53030;background:#fff8f8}.candidate-card.verification-unavailable{border-color:#6b7280;background:#f9fafb}
-.verification-status{display:flex;align-items:center;gap:8px;margin:8px 0}.status-badge{display:inline-flex;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:500}.status-badge[data-status=passed]{background:#e8f7ec;color:#237c43}.status-badge[data-status=warning]{background:#fff4de;color:#8a5e08}.status-badge[data-status=blocked]{background:#fee;color:#c53030}.status-badge[data-status=unavailable]{background:#f1f2f5;color:#596273}
-.findings-list,.limitations-list{margin:8px 0;padding-left:20px;font-size:13px}.findings-list li{color:#c53030;margin:4px 0}.limitations-list li{color:var(--text-secondary,#6b7280);margin:4px 0}
-.claim-item{padding:8px 0;border-bottom:1px solid var(--border-subtle,#eee)}.claim-item:last-child{border-bottom:0}
-.warning-text{color:#c53030;font-weight:500}
-@media(max-width:1199px){.workspace{grid-template-columns:minmax(0,1fr) minmax(295px,355px);grid-template-areas:"req req" "basis actions"}.requirements{position:static;max-height:none;overflow:visible;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}.column-title{grid-column:1/-1}.scroll-hint{display:none}.detail-actions{position:static;max-height:none;overflow:visible}}
-@media(max-width:899px){.workspace{grid-template-columns:1fr;grid-template-areas:"req" "basis" "actions"}.workbench-content{padding:12px}.requirements{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}.panel{padding:18px}.detail-middle{scroll-margin-top:20px}.toolbar p{display:none}.strip-reason{min-width:100%}}
-@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
-</style>
+<style scoped src="../../styles/evidence-workbench.css"></style>
+<style scoped src="../../styles/analysis-page.css"></style>

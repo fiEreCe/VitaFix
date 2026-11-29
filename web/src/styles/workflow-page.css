@@ -1,0 +1,77 @@
+/* Scoped to the three migrated workflow pages; never changes AppPage globally. */
+.workflow-theme {
+  --surface-subtle: #e6eddf;
+  --color-success: #2c5b48;
+  --color-warning: #8a6528;
+  --color-danger: #a63d32;
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 7px;
+  --radius-xl: 7px;
+  --van-checkbox-checked-icon-color: #2c5b48;
+}
+.workflow-theme :deep(.app-chrome) {
+  position: relative;
+  background: var(--surface-page);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.workflow-theme :deep(.app-chrome)::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(calc(100% - 96px), 1460px);
+  height: 1px;
+  background: var(--border-subtle);
+}
+.workflow-theme :deep(.app-chrome__inner) {
+  width: calc(100% - 96px);
+  max-width: 1248px;
+  min-height: 112px;
+  padding: 20px 0;
+  gap: 24px;
+}
+.workflow-theme :deep(.app-chrome__inner > .icon-button) {
+  width: 54px;
+  height: 56px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  color: var(--text-primary);
+  background: transparent;
+  font-size: 30px;
+}
+.workflow-theme :deep(.app-chrome__title h1) { font-size: 28px; line-height: 1.4; font-weight: 700; }
+.workflow-theme :deep(.app-chrome__description) { font-size: 16px; line-height: 1.7; color: var(--text-secondary); }
+.workflow-theme :deep(.app-page__main) {
+  width: calc(100% - 96px);
+  max-width: 1180px;
+  padding: 44px 0 calc(48px + var(--safe-bottom));
+}
+.workflow-theme :deep(.status-panel) { border-radius: 7px; }
+.workflow-theme :deep(.status-panel p) { margin-inline: auto; }
+.workflow-theme :deep(.status-panel__retry) { border-radius: 5px; }
+.workflow-theme :deep(button:focus-visible), .workflow-theme :deep(input:focus-visible), .workflow-theme :deep(textarea:focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+  box-shadow: var(--focus-ring);
+}
+@media (max-width: 1099px) {
+  .workflow-theme :deep(.app-chrome__inner), .workflow-theme :deep(.app-page__main) { width: calc(100% - 48px); }
+  .workflow-theme :deep(.app-chrome)::after { width: calc(100% - 48px); }
+  .workflow-theme :deep(.app-page__main) { padding-top: 32px; }
+}
+@media (max-width: 599px) {
+  .workflow-theme :deep(.app-chrome__inner), .workflow-theme :deep(.app-page__main) { width: calc(100% - 32px); }
+  .workflow-theme :deep(.app-chrome)::after { width: calc(100% - 32px); }
+  .workflow-theme :deep(.app-chrome__inner) { min-height: 96px; grid-template-columns: auto minmax(0, 1fr); gap: 12px; }
+  .workflow-theme :deep(.app-chrome__actions) { display: none; }
+  .workflow-theme :deep(.app-chrome__inner > .icon-button) { width: 44px; height: 48px; }
+  .workflow-theme :deep(.app-chrome__title h1) { font-size: 23px; }
+  .workflow-theme :deep(.app-chrome__description) { font-size: 14px; }
+  .workflow-theme :deep(.app-page__main) { padding-top: 24px; }
+}
+@media (prefers-contrast: more) {
+  .workflow-theme { --border-subtle: #697d6c; --border-strong: #173d35; }
+}
