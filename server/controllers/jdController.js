@@ -2,7 +2,7 @@ const JD = require('../models/JD');
 const jdParser = require('../services/jdParser');
 const ocrService = require('../services/ocrService');
 const ocrTextCleaner = require('../services/ocrTextCleaner');
-const { publicError, sendError } = require('../utils/appError');
+const { logInternalError, publicError, sendError } = require('../utils/appError');
 
 exports.create = async (req, res) => {
   try {
@@ -20,7 +20,7 @@ exports.create = async (req, res) => {
 
     res.status(201).json({ id: jd._id, parsed });
   } catch (error) {
-    console.error('JD解析失败:', error);
+    logInternalError('JD解析失败', error);
     sendError(res, error);
   }
 };
@@ -62,7 +62,7 @@ exports.ocr = async (req, res) => {
     // 保留原始识别结果供排查，前端展示清洗后的 rawText
     res.json({ rawText, rawOcrText, cleanup: stats });
   } catch (error) {
-    console.error('OCR识别失败:', error);
+    logInternalError('OCR识别失败', error);
     sendError(res, error);
   }
 };

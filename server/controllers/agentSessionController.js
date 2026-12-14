@@ -9,10 +9,66 @@ const {
   buildSessionListItem,
   buildSessionSummary,
 } = require('../services/agent/agentSummary');
-const { sendError } = require('../utils/appError');
+const { logInternalError, sendError } = require('../utils/appError');
+const { WorkbenchService, workbenchFailure } = require('../services/agent/workbenchService');
+const { ANSWER_ASSESSMENT_FAILURE, GENERATION_FAILURE, publicFindings } = require('../services/agent/failureDiagnostics');
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
+
+function taskForResponse(task) {
+  const { operation, lastAnswerAssessment, candidate, candidateVersions, selectedExpression, validationRecords, retrieval } = task;
+  return {
+    ...task,
+    ...(operation?.error && { operation: { ...operation, error: workbenchFailure(operation.error) } }),
+    ...(lastAnswerAssessment?.error && {
+      lastAnswerAssessment: { ...lastAnswerAssessment, error: ANSWER_ASSESSMENT_FAILURE },
+    }),
+    ...(candidate && { candidate: expressionForResponse(candidate) }),
+    ...(selectedExpression && { selectedExpression: expressionForResponse(selectedExpression) }),
+    ...(Array.isArray(candidateVersions) && { candidateVersions: candidateVersions.map(expressionForResponse) }),
+    ...(Array.isArray(validationRecords) && {
+      validationRecords: validationRecords.map(record => Array.isArray(record?.remainingIssues)
+        ? { ...record, remainingIssues: publicFindings(record.remainingIssues) }
+        : record),
+    }),
+    ...(retrieval && { retrieval: retrievalForResponse(retrieval) }),
+  };
+}
+
+function expressionForResponse(expression) {
+  const verification = expression?.verification;
+  if (!expression) return expression;
+  return {
+    ...expression,
+    ...(expression.generationError && { generationError: GENERATION_FAILURE }),
+    ...(Array.isArray(verification?.findings) && {
+      verification: { ...verification, findings: publicFindings(verification.findings) },
+    }),
+  };
+}
+
+function retrievalForResponse(retrieval) {
+  const value = { ...retrieval };
+  for (const key of ['round1', 'round2']) {
+    const round = retrieval[key];
+    if (Array.isArray(round?.batches)) {
+      value[key] = { ...round, batches: round.batches.map(({ runtime, ...batch }) => batch) };
+    }
+  }
+  return value;
+}
+
+function sessionForResponse(session) {
+  const value = session?.toObject ? session.toObject() : session;
+  if (!value || (!Array.isArray(value.tasks) && !value.analysisError)) return value;
+  const { analysisClaimToken, ...detail } = value;
+  return {
+    ...detail,
+    ...(value.analysisError && { analysisError: workbenchFailure(value.analysisError) }),
+    ...(Array.isArray(value.tasks) && { tasks: value.tasks.map(taskForResponse) }),
+  };
+}
 
 function positiveInteger(value, fallback) {
   const parsed = Number.parseInt(value, 10);
@@ -160,7 +216,6 @@ function createAgentSessionRepository() {
 function createAgentSessionController({ orchestrator, loadInputs, repository, supplementRepository, workbenchEnabled = !orchestrator && process.env.EVIDENCE_WORKBENCH_V2_ENABLED === 'true' } = {}) {
   const store = repository || createAgentSessionRepository();
   const app = orchestrator || new AgentOrchestrator({ repository: store, tools });
-  const { WorkbenchService } = require('../services/agent/workbenchService');
   const workbench = new WorkbenchService({ repository: store });
   const dispatch = (kind, legacy) => async (req, res) => {
     try {
@@ -186,17 +241,9 @@ function createAgentSessionController({ orchestrator, loadInputs, repository, su
   const command = (fn) => async (req, res) => {
     try {
       await ensureOwned(req);
-      res.json(await fn(req));
+      res.json(sessionForResponse(await fn(req)));
     } catch (error) {
-      // 只记录请求标识和异常，不记录 inputSnapshot / 简历正文 / 用户回答
-      console.error('[Agent] command failed', {
-        action: `${req.method} ${req.originalUrl}`,
-        sessionId: req.params.id,
-        userId: req.userId,
-        errorName: error.name,
-        message: error.message,
-        stack: error.stack,
-      });
+      logInternalError('[Agent] command failed', error);
       sendError(res, error);
     }
   };
@@ -225,12 +272,12 @@ function createAgentSessionController({ orchestrator, loadInputs, repository, su
         return sendError(res, error);
       }
     },
-    async get(req, res) { try { const session = await store.get(req.params.id, req.userId); if (!session) throw new Error('AGENT_SESSION_NOT_FOUND'); return res.json(session); } catch (error) { return sendError(res, error); } },
+    async get(req, res) { try { const session = await store.get(req.params.id, req.userId); if (!session) throw new Error('AGENT_SESSION_NOT_FOUND'); return res.json(sessionForResponse(session)); } catch (error) { return sendError(res, error); } },
     async summary(req, res) {
       try {
         const session = await store.getForSummary(req.params.id, req.userId);
         if (!session) throw new Error('AGENT_SESSION_NOT_FOUND');
-        return res.json(buildSessionSummary(session, { jd: session.jdId }));
+        return res.json(buildSessionSummary(sessionForResponse(session), { jd: session.jdId }));
       } catch (error) {
         return sendError(res, error);
       }
@@ -246,7 +293,7 @@ function createAgentSessionController({ orchestrator, loadInputs, repository, su
       } catch (error) { sendError(res, error); }
     },
     async units(req, res) { try { const session = await workbench.get(req.params.id, req.userId); res.json({ units: session.documentUnits }); } catch (error) { sendError(res, error); } },
-    async taskDetail(req, res) { try { const session = await workbench.get(req.params.id, req.userId); const task = session.tasks.find(t => t.id === req.params.taskId); if (!task) throw Error('AGENT_TASK_NOT_FOUND'); res.json(task); } catch (error) { sendError(res, error); } },
+    async taskDetail(req, res) { try { const session = await workbench.get(req.params.id, req.userId); const task = session.tasks.find(t => t.id === req.params.taskId); if (!task) throw Error('AGENT_TASK_NOT_FOUND'); res.json(taskForResponse(task)); } catch (error) { sendError(res, error); } },
     evidenceSelection: dispatch('evidence-selection'),
     localFact: dispatch('local-fact'),
     selectTask: dispatch('select', command((req) => app.selectTask(req.params.id, req.userId, req.params.taskId))),

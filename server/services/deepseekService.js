@@ -1,15 +1,39 @@
 const axios = require('axios');
 const config = require('../config');
+const { diagnosticCode } = require('../utils/appError');
+const providerUrl = require('../utils/providerUrl');
+const { reserveProviderCall } = require('./providerBudget');
+
+const FINISH_REASONS = new Set(['stop', 'length', 'content_filter', 'tool_calls', 'insufficient_system_resource']);
+const TOKEN_COUNTS = ['prompt_tokens', 'completion_tokens', 'total_tokens', 'prompt_cache_hit_tokens', 'prompt_cache_miss_tokens'];
+
+function tokenCounts(value, fields) {
+  const counts = {};
+  for (const field of fields) {
+    const count = value?.[field];
+    if (Number.isSafeInteger(count) && count >= 0) counts[field] = count;
+  }
+  return counts;
+}
+
+function usageMetadata(value) {
+  if (!value || typeof value !== 'object') return undefined;
+  const usage = tokenCounts(value, TOKEN_COUNTS);
+  const reasoning = tokenCounts(value.completion_tokens_details, ['reasoning_tokens']);
+  if (Object.keys(reasoning).length) usage.completion_tokens_details = reasoning;
+  return usage;
+}
 
 class DeepSeekService {
   constructor({ client, delay } = {}) {
     this.client = client || axios.create({
-      baseURL: config.deepseek.apiUrl,
+      baseURL: providerUrl(config.deepseek.apiUrl, 'DEEPSEEK_URL_INVALID'),
       headers: {
         Authorization: `Bearer ${config.deepseek.apiKey}`,
         'Content-Type': 'application/json',
       },
       timeout: 120000,
+      maxRedirects: 0,
     });
     this.delay = delay || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
@@ -60,12 +84,19 @@ class DeepSeekService {
   }
 
   _publicError(error) {
-    const wrapped = new Error(error.response
-      ? `DeepSeek API 请求失败: ${error.response.status}`
-      : `DeepSeek API 请求失败: ${error.message}`);
+    const status = error.response?.status;
+    const code = diagnosticCode(error, 'DEEPSEEK_REQUEST_FAILED');
+    let message = Number.isInteger(status)
+      ? `DeepSeek API 请求失败: ${status}`
+      : 'DeepSeek API 请求失败，请稍后重试';
+    if (code === 'AI_RESPONSE_TRUNCATED') message = 'AI 返回内容被截断';
+    const wrapped = new Error(message);
     // 保留诊断信息，调用方需要区分截断、非法 JSON、超时和契约失败。
-    for (const key of ['code', 'finishReason', 'usage', 'model', 'contentLength', 'durationMs']) {
-      if (error[key] !== undefined) wrapped[key] = error[key];
+    wrapped.code = code;
+    if (wrapped.code === 'AI_RESPONSE_TRUNCATED') {
+      for (const key of ['finishReason', 'usage', 'model', 'contentLength', 'durationMs']) {
+        wrapped[key] = error[key];
+      }
     }
     return wrapped;
   }
@@ -87,6 +118,7 @@ class DeepSeekService {
     this._notifyDiagnostics(options, 'onQueue', { queueMs: Date.now() - queuedAt });
     try {
       for (let attempt = 0; attempt <= retries; attempt += 1) {
+        await reserveProviderCall('deepseek');
         const startedAt = Date.now();
         const payload = this._buildPayload(prompt, options);
         const attemptInfo = {
@@ -100,59 +132,46 @@ class DeepSeekService {
           const choice = response.data?.choices?.[0];
           const content = typeof choice?.message?.content === 'string' ? choice.message.content : '';
           const text = content.trim();
-          const finishReason = choice?.finish_reason;
+          const reason = choice?.finish_reason;
+          const finishReason = FINISH_REASONS.has(reason) ? reason : undefined;
+          const usage = usageMetadata(response.data?.usage);
+          const truncated = options.rejectTruncated && finishReason === 'length';
 
-          // 结构化 JSON 被截断时不能作为有效结果使用
-          if (options.rejectTruncated && finishReason === 'length') {
-            console.error('[DeepSeek] 返回内容被截断', {
-              model: payload.model,
-              providerRequestId: response.data?.id,
+          if (truncated || !text) {
+            console.error(truncated ? '[DeepSeek] 返回内容被截断' : '[DeepSeek] 返回空内容', {
               finishReason,
               maxTokens: payload.max_tokens,
               promptChars: prompt.length,
               contentLength: content.length,
               durationMs,
-              messageKeys: choice?.message ? Object.keys(choice.message) : [],
-              usage: response.data?.usage,
+              usage,
             });
+          }
+          if (truncated) {
             const error = new Error('AI 返回内容被截断');
             error.code = 'AI_RESPONSE_TRUNCATED';
             error.finishReason = finishReason;
-            error.usage = response.data?.usage;
+            error.usage = usage;
             error.model = payload.model;
             error.contentLength = content.length;
             error.durationMs = durationMs;
             throw error;
           }
 
-          // 只记录元数据，不记录提示词/简历正文
-          if (!text) {
-            console.error('[DeepSeek] 返回空内容', {
-              model: payload.model,
-              providerRequestId: response.data?.id,
-              finishReason,
-              maxTokens: payload.max_tokens,
-              promptChars: prompt.length,
-              contentLength: content.length,
-              durationMs,
-              messageKeys: choice?.message ? Object.keys(choice.message) : [],
-              usage: response.data?.usage,
-            });
-          }
-
           this._notifyDiagnostics(options, 'onAttempt', {
             ...attemptInfo,
             durationMs,
             finishReason,
-            usage: response.data?.usage,
+            usage,
           });
           return text;
         } catch (error) {
+          const status = error?.response?.status;
           this._notifyDiagnostics(options, 'onAttempt', {
             ...attemptInfo,
             durationMs: Date.now() - startedAt,
-            errorCode: error?.code,
-            status: error?.response?.status,
+            errorCode: diagnosticCode(error, 'DEEPSEEK_REQUEST_FAILED'),
+            status: Number.isInteger(status) ? status : undefined,
           });
           if (attempt === retries || !this._isRetryable(error)) throw this._publicError(error);
           await this.delay(1000 * (attempt + 1));
@@ -177,6 +196,7 @@ class DeepSeekService {
   }
 
   async vision(base64Image, mimeType = 'image/png', prompt = '请提取图片中的文字') {
+    await reserveProviderCall('deepseek');
     try {
       const response = await this.client.post('/chat/completions', {
         model: 'deepseek-chat',

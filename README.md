@@ -146,6 +146,7 @@ cd ../server && npm install
 # 2. 配置环境变量 (server/.env)
 # MONGODB_URI=你的MongoDB连接串
 # DEEPSEEK_API_KEY=你的DeepSeek API Key
+# VITAFIX_ACCESS_CODE=下方命令生成的访问码
 
 # 3. 启动后端 (端口 3000)
 cd server && npm run dev
@@ -190,7 +191,19 @@ npm.cmd run build
 - **本地代码与自动化基线**：已完成（见上文质量基线）。
 - **真实数据迁移**：已完成。所有权迁移（dry-run + 正式）在确认备份后执行：0 冲突、15 条历史孤立记录按设计保留；Supplement 部分唯一索引已在真实 MongoDB 验证存在。
 - **公开部署验证**：后端访问已恢复（2026-11-15）。Railway `https://vitafix-production.up.railway.app/api/health` 返回 200；Vercel `https://vita-fix.vercel.app/api/health` 返回 200 且透传 `X-Powered-By: Express`；业务接口返回契约内响应。域名未变化，三处代理地址无需调整。人工 UI 烟测仍待完成。
-- 后端生产环境需配置 `MONGODB_URI`、`DEEPSEEK_API_KEY`；建议显式设置 `NODE_ENV=production`。Railway 启动命令与健康检查已写入 `railway.json`（`/api/health`）。
+- 后端生产环境需配置 `MONGODB_URI`、`DEEPSEEK_API_KEY` 和 `VITAFIX_ACCESS_CODE`。Railway 启动命令设置了 `NODE_ENV=production`，健康检查路径为 `/api/health`。
+
+### 实时服务访问与用量
+
+在本机生成随机访问码，把它写入本地 `server/.env` 或 Railway 后端服务的 `VITAFIX_ACCESS_CODE` 变量。部署前端时无需配置访问码。将访问码单独交给获准使用实时服务的体验者。
+
+```bash
+node -p "require('node:crypto').randomBytes(32).toString('base64url')"
+```
+
+首次使用受保护的 API 时，网页会提示输入访问码。通过后，浏览器获得 12 小时有效的会话 Cookie。更换访问码并重启后端会使以前的会话失效。缺少有效的服务端访问码时，业务 API 会拒绝请求。内置演示和健康检查仍可公开访问。
+
+生产环境默认每天最多向 DeepSeek 发送 200 次请求，向向量服务发送 300 次请求，重试也计入。额度在 UTC 零点重置，由同一 MongoDB 中的服务实例共享。可通过 `DEEPSEEK_DAILY_REQUEST_LIMIT` 和 `EMBEDDING_DAILY_REQUEST_LIMIT` 调整，设为 `0` 可暂停对应服务。
 
 ---
 

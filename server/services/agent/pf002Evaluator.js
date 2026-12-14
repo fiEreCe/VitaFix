@@ -1,4 +1,5 @@
 const { verifyCandidate } = require('../../domain/agent/guardrails');
+const { failureFinding } = require('./failureDiagnostics');
 
 const RULE_VERSION = 'pf002-rules-2';
 const SCHEMA_VERSION = 'pf002-schema-2';
@@ -10,7 +11,7 @@ function evaluateCandidate(candidate, facts) {
     const result = verifyCandidate(candidate, facts);
     if (result.status === 'passed') return { ...result, status: result.findings.some((item) => item.type === 'estimated_number') ? 'warning' : 'passed', evaluationVersion: evaluationVersion() };
     return { ...result, status: 'blocked', evaluationVersion: evaluationVersion() };
-  } catch (error) { return { status: 'unavailable', findings: [{ type: 'evaluation_unavailable', message: error.message }], evaluationVersion: evaluationVersion() }; }
+  } catch (error) { return { status: 'unavailable', findings: [failureFinding('evaluation_unavailable', error)], evaluationVersion: evaluationVersion() }; }
 }
 
 function runCases(cases) {

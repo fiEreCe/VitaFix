@@ -31,6 +31,29 @@ const ERROR_MESSAGES = Object.freeze({
   AGENT_RESUME_FACTS_EMPTY: '未识别到可分析的工作或项目经历，请补充经历或调整文本后重试',
 });
 
+// Compatibility for existing services that throw an application code as Error.message.
+const LEGACY_PUBLIC_CODES = new Set([
+  ...Object.keys(ERROR_MESSAGES),
+  'AGENT_ANALYSIS_CLAIM_LOST',
+  'AGENT_ANALYSIS_NOT_STARTABLE',
+  'AGENT_FACT_NOT_FOUND',
+  'AGENT_FACT_NOT_REFERENCED',
+  'AGENT_FACT_NOT_REVIEWABLE',
+  'ANSWER_RETRY_NOT_AVAILABLE',
+  'CANDIDATE_NOT_ADOPTABLE',
+  'EMBEDDING_UNAVAILABLE',
+  'FACT_CONFIRMATION_REQUIRED',
+  'FACT_CORRECTION_REQUIRED',
+  'INVALID_DECISION',
+  'INVALID_EVIDENCE_REF',
+  'INVALID_FACT_DECISION',
+  'INVALID_RETURN_CONTROL_ACTION',
+  'RISK_ACKNOWLEDGEMENT_NOT_AVAILABLE',
+  'SESSION_EXPIRED',
+  'TASK_NOT_RETRYABLE',
+  'TASK_RETRY_LIMIT_REACHED',
+]);
+
 function errorFromCode(code) {
   const notFound = code.endsWith('_NOT_FOUND');
   const retryable = (
@@ -51,7 +74,7 @@ function errorFromCode(code) {
 function toErrorResponse(error) {
   const publicError = error instanceof AppError && error.expose
     ? error
-    : typeof error?.message === 'string' && /^[A-Z][A-Z0-9_]+$/.test(error.message)
+    : !(error instanceof AppError) && LEGACY_PUBLIC_CODES.has(error?.message)
       ? errorFromCode(error.message)
       : new AppError('INTERNAL_ERROR', '服务暂时不可用，请稍后重试', {
         status: 500,
@@ -88,9 +111,23 @@ function publicError(code, message, options) {
   return new AppError(code, message, options);
 }
 
+function diagnosticCode(error, fallback = 'INTERNAL_ERROR') {
+  const code = error?.code;
+  if (Number.isSafeInteger(code) || (typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,47}$/.test(code))) {
+    return code;
+  }
+  return fallback;
+}
+
+function logInternalError(context, error) {
+  console.error(context, { code: diagnosticCode(error) });
+}
+
 module.exports = {
   AppError,
+  diagnosticCode,
   errorFromCode,
+  logInternalError,
   publicError,
   sendError,
   toErrorResponse,

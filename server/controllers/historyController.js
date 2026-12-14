@@ -1,4 +1,5 @@
 const Analysis = require('../models/Analysis');
+const { sendError } = require('../utils/appError');
 
 /**
  * 获取当前用户的历史分析记录列表
@@ -40,7 +41,7 @@ exports.list = async (req, res) => {
       totalPages: Math.ceil(total / parseInt(pageSize)),
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendError(res, error);
   }
 };
 
@@ -66,7 +67,7 @@ exports.updateName = async (req, res) => {
 
     res.json({ id: analysis._id, name: analysis.name });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    sendError(res, error);
   }
 };
 

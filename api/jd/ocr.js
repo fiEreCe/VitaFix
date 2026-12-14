@@ -18,7 +18,7 @@ module.exports = async function proxyJdOcr(req, res) {
       headers,
       body: req,
       duplex: 'half',
-      redirect: 'follow',
+      redirect: 'error',
     })
     res.status(upstream.status)
     upstream.headers.forEach((value, key) => {
@@ -26,8 +26,8 @@ module.exports = async function proxyJdOcr(req, res) {
     })
     const body = await upstream.arrayBuffer()
     res.send(Buffer.from(body))
-  } catch (error) {
-    console.error('jd ocr proxy error:', error.message)
+  } catch {
+    console.error('jd ocr proxy request failed')
     res.status(502).json({
       error: { code: 'UPSTREAM_UNAVAILABLE', message: '后端服务暂不可用，请稍后重试', retryable: true },
     })

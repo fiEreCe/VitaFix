@@ -2,6 +2,7 @@ const deepseekService = require('../deepseekService');
 const { validateToolResult } = require('../../domain/agent/contracts');
 const { AUDIT_REVISION_PROMPT } = require('../../utils/promptTemplates');
 const { evaluateCandidate, evaluationVersion } = require('./pf002Evaluator');
+const { failureFinding } = require('./failureDiagnostics');
 
 const PROMPT_VERSION = 'pf002-audit-prompt-1';
 // 推理模型的 reasoning_tokens 也计入 max_tokens；1600 会被推理耗尽，
@@ -40,10 +41,7 @@ class AgentAuditService {
         throw new Error('UNKNOWN_SEMANTIC_FACT_REF');
       }
     } catch (error) {
-      const finding = { type: 'semantic_audit_unavailable', message: error.message };
-      // 保留服务层错误码，便于区分截断、非法 JSON、超时和契约失败。
-      if (error.code) finding.code = error.code;
-      if (error.finishReason) finding.finishReason = error.finishReason;
+      const finding = failureFinding('semantic_audit_unavailable', error);
       return {
         status: 'unavailable',
         findings: [...(deterministic.findings || []), finding],

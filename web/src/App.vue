@@ -1,9 +1,10 @@
 <template>
   <router-view />
+  <AccessDialog />
 </template>
 
 <script setup>
-// 根组件 - 路由驱动页面切换
+import AccessDialog from './components/ui/AccessDialog.vue'
 </script>
 
 <style>

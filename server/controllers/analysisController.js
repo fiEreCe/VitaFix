@@ -4,7 +4,9 @@ const Resume = require('../models/Resume');
 const Supplement = require('../models/Supplement');
 const matchAnalyzer = require('../services/matchAnalyzer');
 const sectionReevaluator = require('../services/sectionReevaluator');
-const { publicError, sendError } = require('../utils/appError');
+const { logInternalError, publicError, sendError } = require('../utils/appError');
+
+const ANALYSIS_FAILURE_MESSAGE = '分析暂未完成，请稍后重试';
 
 /**
  * 发起分析
@@ -74,14 +76,14 @@ exports.create = async (req, res) => {
           {
             $set: {
               status: 'failed',
-              errorMessage: error.message,
+              errorMessage: ANALYSIS_FAILURE_MESSAGE,
               updatedAt: new Date(),
             },
           },
           { runValidators: true },
         );
         if (write.matchedCount === 0) return;
-        console.error(`[分析] 失败 ${analysis._id}: ${error.message}`);
+        logInternalError(`[分析] 失败 ${analysis._id}`, error);
       }
     });
 
@@ -93,7 +95,7 @@ exports.create = async (req, res) => {
       message: '分析已启动，请稍候查看结果',
     });
   } catch (error) {
-    console.error('发起分析失败:', error);
+    logInternalError('发起分析失败', error);
     sendError(res, error);
   }
 };
@@ -103,7 +105,7 @@ exports.create = async (req, res) => {
  */
 exports.getById = async (req, res) => {
   try {
-    const analysis = await Analysis.findOne({ _id: req.params.id, userId: req.userId })
+    const analysis = await Analysis.findOne({ _id: req.params.id, userId: req.userId }, '-errorMessage')
       .populate({ path: 'jdId', select: 'rawText parsed', match: { userId: req.userId } })
       .populate({ path: 'resumeId', select: 'rawText parsed', match: { userId: req.userId } });
 
@@ -111,7 +113,9 @@ exports.getById = async (req, res) => {
       return sendError(res, publicError('ANALYSIS_NOT_FOUND', '分析记录不存在或无权访问', { status: 404 }));
     }
 
-    res.json(analysis);
+    const detail = analysis.toObject ? analysis.toObject() : { ...analysis };
+    detail.errorMessage = detail.status === 'failed' ? ANALYSIS_FAILURE_MESSAGE : '';
+    res.json(detail);
   } catch (error) {
     sendError(res, error);
   }
@@ -122,11 +126,11 @@ exports.getById = async (req, res) => {
  */
 exports.getStatus = async (req, res) => {
   try {
-    const analysis = await Analysis.findOne({ _id: req.params.id, userId: req.userId }, 'status errorMessage');
+    const analysis = await Analysis.findOne({ _id: req.params.id, userId: req.userId }, 'status');
     if (!analysis) {
       return sendError(res, publicError('ANALYSIS_NOT_FOUND', '分析记录不存在或无权访问', { status: 404 }));
     }
-    res.json({ status: analysis.status, errorMessage: analysis.errorMessage });
+    res.json({ status: analysis.status, errorMessage: analysis.status === 'failed' ? ANALYSIS_FAILURE_MESSAGE : '' });
   } catch (error) {
     sendError(res, error);
   }
@@ -204,7 +208,7 @@ exports.reevaluateSection = async (req, res) => {
       suggestions: updated.suggestions,
     });
   } catch (error) {
-    console.error('板块重评估失败:', error);
+    logInternalError('板块重评估失败', error);
     sendError(res, error);
   }
 };

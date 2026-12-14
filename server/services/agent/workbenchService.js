@@ -5,11 +5,34 @@ const { EmbeddingService } = require('./embeddingService');
 const { retrieve, needsSecondRound, RELATED } = require('./evidenceRetriever');
 const { AgentAuditService } = require('./agentAuditService');
 const { AUDIT_REVISION_PROMPT } = require('../../utils/promptTemplates');
-const { publicError } = require('../../utils/appError');
+const { diagnosticCode, publicError } = require('../../utils/appError');
+const { isProviderBudgetError } = require('../providerBudget');
 const LEASE = 5 * 60 * 1000;
 const DONE = new Set(['accepted', 'rejected', 'skipped', 'ready_for_reevaluation', 'completed_with_risk']);
 const plain = value => value?.toObject ? value.toObject() : value;
-const errorInfo = error => ({ code: error.code || error.message || 'ANALYSIS_FAILED', message: error.name === 'AppError' ? error.message : '本次处理未完成，请重试；已完成的步骤会保留。' });
+const FAILURE_MESSAGES = new Map([
+  ['AI_SCHEMA_INVALID', '模型输出格式不完整，请重试。'],
+  ['AI_RESPONSE_TRUNCATED', '模型输出被截断，请重试。'],
+  ['AI_RESPONSE_INVALID_JSON', '模型返回内容无法解析，请重试。'],
+  ['AI_RESPONSE_EMPTY', '模型本次没有返回内容，请重试。'],
+  ['EMBEDDING_UNAVAILABLE', '向量服务暂不可用，请稍后重试。'],
+  ['AGENT_ANALYSIS_CLAIM_LOST', '分析执行被中断，请重试。'],
+  ['INPUT_PARSE_FAILED', '岗位或简历文本无法解析，请检查输入。'],
+  ['INPUT_LIMIT_EXCEEDED', '输入材料超过分析上限，请缩减或拆分后提交。'],
+  ['AI_DAILY_LIMIT_REACHED', '今日 AI 调用额度已用完，请明日再试。'],
+  ['AI_BUDGET_UNAVAILABLE', '暂时无法确认 AI 用量，请稍后重试。'],
+  ['TARGET_REQUIRED', '请先选择需要修改的一条简历原文。'],
+  ['GENERATION_LIMIT_REACHED', '本任务已生成三次，可以编辑现有表达或保持原文。'],
+  ['GENERATION_NOT_ALLOWED', '当前项目尚无足够支持事实，请补充关键经历或改选证据。'],
+]);
+
+function workbenchFailure(error) {
+  const knownCode = [error?.code, error?.message].find(code => FAILURE_MESSAGES.has(code));
+  return {
+    code: knownCode || 'ANALYSIS_FAILED',
+    message: FAILURE_MESSAGES.get(knownCode) || '本次处理未完成，请重试；已完成的步骤会保留。',
+  };
+}
 
 // Every batch fits both the eight-unit limit and a bounded source-text budget.
 // Fragment IDs are local to judgment; parent unit IDs remain the public references.
@@ -158,7 +181,7 @@ class WorkbenchService {
       session.analysisProgress = { stage: 'completed', message: '分析完成，进入工作台' };
       await this.store.saveAnalysis(session, userId, token, { clearClaim: true });
     } catch (error) {
-      session.analysisError = errorInfo(error);
+      session.analysisError = workbenchFailure(error);
       session.state = session.state === 'matching' ? 'matching_failed' : 'parsing_failed';
       await this.store.saveAnalysis(session, userId, token, { clearClaim: true }).catch(() => {});
     } finally { clearInterval(heartbeat); }
@@ -177,14 +200,16 @@ class WorkbenchService {
       try {
         items = await this.models.judge(requirement, groups[i]);
       } catch (error) {
+        if (isProviderBudgetError(error)) throw error;
         // 单批模型输出不可用时降级为待确认，保证整份分析继续推进。
-        console.error('[Workbench] judge batch degraded', { taskId: task.id, batch: i + 1, code: error.code || error.message });
+        const errorCode = diagnosticCode(error, 'AI_SCHEMA_INVALID');
+        console.error('[Workbench] judge batch degraded', { taskId: task.id, batch: i + 1, code: errorCode });
         items = groups[i].map(unit => ({
           unitId: unit.id, relation: 'pending', reasonCode: null, quotes: [], supportedAspectIds: [],
           missingAspectIds: (requirement.aspects || []).map(a => a.id), reason: '本次评估未完成，已保留为待确认',
           transferExplanation: null, unclearFields: [],
         }));
-        items.runtime = { degraded: true, errorCode: error.code || 'AI_SCHEMA_INVALID' };
+        items.runtime = { degraded: true, errorCode };
       }
       round.batches.push({ id: `batch-${i + 1}`, status: 'completed', runtime: items.runtime, items: items.map(item => ({ ...item, parentUnitId: groups[i].find(u => u.id === item.unitId).parentUnitId })) });
       round.completedBatchIds = round.batches.map(b => b.id);
@@ -258,7 +283,7 @@ class WorkbenchService {
       task.operation = { ...operation, status: 'completed', finishedAt: new Date().toISOString() };
     } catch (error) {
       Object.keys(task).forEach(key => delete task[key]); Object.assign(task, previousTask);
-      task.operation = { ...operation, status: 'failed', error: errorInfo(error) };
+      task.operation = { ...operation, status: 'failed', error: workbenchFailure(error) };
     }
     await this.store.saveWorkbenchTask(id, userId, task, operation.id);
   }
@@ -381,4 +406,4 @@ class WorkbenchService {
     task.state = ['passed', 'warning'].includes(status) ? 'awaiting_user_decision' : status === 'unavailable' ? 'verification_failed' : 'generation_failed';
   }
 }
-module.exports = { WorkbenchService, updatePresentation, DONE };
+module.exports = { WorkbenchService, updatePresentation, workbenchFailure, DONE };

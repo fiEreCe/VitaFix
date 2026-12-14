@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { validateToolResult } = require('../../domain/agent/contracts');
 const { evaluateCandidate } = require('./pf002Evaluator');
+const { failureFinding } = require('./failureDiagnostics');
 
 const PROMPT_VERSION = 'pf003-validation-prompt-1';
 
@@ -40,7 +41,7 @@ function unavailableRecord({
   baselineText,
   currentText,
   deterministic,
-  message,
+  error,
 }) {
   return {
     id: crypto.randomUUID(),
@@ -53,7 +54,7 @@ function unavailableRecord({
     improvements: [],
     remainingIssues: [
       ...(deterministic.findings || []),
-      { type: 'semantic_evaluation_unavailable', message },
+      failureFinding('semantic_evaluation_unavailable', error),
     ],
     nextActions: ['语义验证暂不可用，请稍后重试'],
     evaluationVersion: {
@@ -78,7 +79,6 @@ async function validate({
       baselineText,
       currentText,
       deterministic,
-      message: 'SEMANTIC_JUDGE_NOT_CONFIGURED',
     });
   }
 
@@ -101,7 +101,7 @@ async function validate({
       baselineText,
       currentText,
       deterministic,
-      message: error.message,
+      error,
     });
   }
 

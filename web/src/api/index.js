@@ -3,6 +3,7 @@
  */
 const BASE_URL = '/api'
 import { getDeviceId } from '../utils/id.js'
+import { fetchWithAccess } from './access.js'
 
 export function readError(payload, status) {
   const value = payload?.error
@@ -32,7 +33,7 @@ function userIdHeader() {
 }
 
 async function request(url, options = {}) {
-  const { method = 'GET', data, params } = options
+  const { method = 'GET', data, params, promptForAccess = true } = options
 
   const fetchOptions = {
     method,
@@ -59,7 +60,7 @@ async function request(url, options = {}) {
   }
 
   try {
-    const response = await fetch(`${BASE_URL}${url}${queryString}`, fetchOptions)
+    const response = await fetchWithAccess(`${BASE_URL}${url}${queryString}`, fetchOptions, promptForAccess)
 
     if (!response.ok) {
       const err = await response.json().catch(() => ({}))
@@ -68,7 +69,7 @@ async function request(url, options = {}) {
 
     return await response.json()
   } catch (error) {
-    console.error('API请求失败:', url, error)
+    if (error.code !== 'ACCESS_REQUIRED') console.error('API请求失败:', url, error)
     throw error
   }
 }
@@ -76,7 +77,7 @@ async function request(url, options = {}) {
 /* 文件上传专用：发送 FormData */
 async function upload(url, formData, { force = false } = {}) {
   const query = force ? '?force=1' : ''
-  const response = await fetch(`${BASE_URL}${url}${query}`, {
+  const response = await fetchWithAccess(`${BASE_URL}${url}${query}`, {
     method: 'POST',
     headers: { ...userIdHeader() },  // 上传也要带用户ID
     body: formData,
@@ -152,7 +153,7 @@ export const analysisApi = {
 
 export const agentSessionApi = {
   remove(id) { return request(`/agent-sessions/${id}`, { method: 'DELETE' }) },
-  list(params = {}) { return request('/agent-sessions', { params }) },
+  list(params = {}, options = {}) { return request('/agent-sessions', { params, promptForAccess: options.promptForAccess }) },
   create(jdId, resumeId) { return request('/agent-sessions', { method: 'POST', data: { jdId, resumeId } }) },
   get(id) { return request(`/agent-sessions/${id}`) },
   summary(id) { return request(`/agent-sessions/${id}/summary`) },
@@ -177,8 +178,8 @@ export const agentSessionApi = {
 
 // ==================== 历史记录 API ====================
 export const historyApi = {
-  list(params = {}) {
-    return request('/analysis', { params })
+  list(params = {}, options = {}) {
+    return request('/analysis', { params, promptForAccess: options.promptForAccess })
   },
   updateName(id, name) {
     return request(`/analysis/${id}/name`, { method: 'PUT', data: { name } })

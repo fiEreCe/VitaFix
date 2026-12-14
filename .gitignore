@@ -1,6 +1,7 @@
 # 环境变量（含密钥，不要提交）
 .env
-server/.env
+.env.*
+!.env.example
 
 # Node
 node_modules/

@@ -2,6 +2,72 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { DeepSeekService } = require('../services/deepseekService');
+const config = require('../config');
+
+test('network failures do not copy internal request details into public errors', async () => {
+  const marker = 'PRIVATE_REQUEST_DETAIL';
+  const error = Object.assign(new Error(marker), {
+    code: 'ERR_NETWORK',
+    config: { headers: { Authorization: marker } },
+  });
+  const service = new DeepSeekService({ client: { post: async () => { throw error; } } });
+
+  await assert.rejects(service.chat('synthetic input', {}, 0), (failure) => {
+    assert.equal(failure.code, 'ERR_NETWORK');
+    assert.doesNotMatch(failure.message, /PRIVATE_REQUEST_DETAIL/);
+    assert.equal(failure.config, undefined);
+    return true;
+  });
+});
+
+test('the DeepSeek client does not follow upstream redirects', () => {
+  assert.equal(new DeepSeekService().client.defaults.maxRedirects, 0);
+});
+
+test('provider diagnostics retain token counts without raw upstream metadata', async (t) => {
+  const raw = 'PRIVATE_PROVIDER_DETAIL';
+  const attempts = [];
+  const log = t.mock.method(console, 'error', () => {});
+  const service = new DeepSeekService({
+    client: { post: async () => ({
+      data: {
+        id: raw,
+        choices: [{ finish_reason: raw, message: { content: '', [raw]: true } }],
+        usage: { prompt_tokens: 5, total_tokens: raw, completion_tokens_details: { reasoning_tokens: 2, private: raw } },
+      },
+    }) },
+  });
+
+  await service.chat('synthetic input', { diagnostics: { onAttempt: attempt => attempts.push(attempt) } }, 0);
+
+  assert.deepEqual(attempts[0].usage, { prompt_tokens: 5, completion_tokens_details: { reasoning_tokens: 2 } });
+  assert.doesNotMatch(JSON.stringify([attempts, log.mock.calls]), /PRIVATE_PROVIDER_DETAIL/);
+});
+
+test('production DeepSeek clients reject insecure provider URLs with a generic error', (t) => {
+  const previousUrl = config.deepseek.apiUrl;
+  const previousMode = process.env.NODE_ENV;
+  t.after(() => {
+    config.deepseek.apiUrl = previousUrl;
+    if (previousMode === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousMode;
+  });
+  process.env.NODE_ENV = 'production';
+  for (const url of [
+    'http://127.0.0.1/v1',
+    'https://example.test/v1?token=PRIVATE_REQUEST_DETAIL',
+    'https://user:PRIVATE_REQUEST_DETAIL@example.test/v1',
+  ]) {
+    config.deepseek.apiUrl = url;
+    assert.throws(() => new DeepSeekService(), { message: 'DEEPSEEK_URL_INVALID' });
+  }
+  config.deepseek.apiUrl = 'https://api.deepseek.com/v1';
+  assert.equal(new DeepSeekService().client.defaults.baseURL, config.deepseek.apiUrl);
+
+  process.env.NODE_ENV = 'test';
+  config.deepseek.apiUrl = 'http://127.0.0.1:4318/v1';
+  assert.equal(new DeepSeekService().client.defaults.baseURL, config.deepseek.apiUrl);
+});
 
 test('retries inside one acquired slot and releases once', async () => {
   let calls = 0;

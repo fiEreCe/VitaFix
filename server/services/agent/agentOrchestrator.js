@@ -9,6 +9,7 @@ const { inspectUserEdit } = require('../../domain/agent/guardrails');
 const { evaluateCandidate } = require('./pf002Evaluator');
 const { validate } = require('./modificationValidator');
 const { normalizeSupplementItems } = require('./supplementEvidence');
+const { ANSWER_ASSESSMENT_FAILURE, GENERATION_FAILURE, failureFinding } = require('./failureDiagnostics');
 
 const ANALYSIS_STARTABLE_STATES = new Set(['draft', 'parsing_failed', 'matching_failed']);
 const ANALYSIS_ACTIVE_STATES = new Set(['parsing', 'matching']);
@@ -193,11 +194,11 @@ class AgentOrchestrator {
     const requirement = session.requirements.find((item) => item.id === task.requirementId);
     const draft = async () => {
       try { return await this.tools.draftRevision({ requirement, facts, sufficiency: task.sufficiency }); }
-      catch (error) { return { text: '', factRefs: [], generationError: error.message }; }
+      catch { return { text: '', factRefs: [], generationError: GENERATION_FAILURE }; }
     };
     const audit = async (value) => {
       try { return this.tools.verifyRevision ? await this.tools.verifyRevision({ candidate: value, facts, requirement }) : evaluateCandidate(value, facts); }
-      catch (error) { return { status: 'unavailable', findings: [{ type: 'evaluation_unavailable', message: error.message }] }; }
+      catch (error) { return { status: 'unavailable', findings: [failureFinding('evaluation_unavailable', error)] }; }
     };
     let candidate = await draft();
     let verification = await audit(candidate);
@@ -217,7 +218,7 @@ class AgentOrchestrator {
         candidate = await this.tools.repairRevision({ requirement, facts, candidate, findings: verification.findings, sufficiency: task.sufficiency });
         verification = await audit(candidate);
       } catch (error) {
-        verification = { status: 'unavailable', findings: [{ type: 'repair_unavailable', message: error.message }] };
+        verification = { status: 'unavailable', findings: [failureFinding('repair_unavailable', error)] };
       }
     }
     task.candidate = { ...candidate, verification, contentSource: 'ai_generated' };
@@ -258,14 +259,14 @@ class AgentOrchestrator {
         question: task.currentQuestion || this._fallbackQuestion(),
         answer,
       });
-    } catch (error) {
+    } catch {
       task.pendingAnswer = answer;
       task.lastAnswerAssessment = {
         quality: 'unknown',
         factPatch: {},
         missingFields: [],
         questionHint: task.currentQuestion || this._fallbackQuestion(),
-        error: error.message,
+        error: ANSWER_ASSESSMENT_FAILURE,
       };
       this._transition(session, task, 'question_failed', 'ANSWER_ASSESSMENT_FAILED', 'assessAnswer');
       return this.repository.save(session, userId);
@@ -637,7 +638,7 @@ class AgentOrchestrator {
     } catch (error) {
       verification = {
         status: 'unavailable',
-        findings: [{ type: 'semantic_audit_unavailable', message: error.message }],
+        findings: [failureFinding('semantic_audit_unavailable', error)],
         factRefs: candidate.factRefs || [],
       };
     }

@@ -3,7 +3,7 @@ const express = require('express');
 const multer = require('multer');
 const router = express.Router();
 const resumeController = require('../controllers/resumeController');
-const { publicError, sendError } = require('../utils/appError');
+const { logInternalError, publicError, sendError } = require('../utils/appError');
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -52,12 +52,12 @@ router.post('/upload', requestIdMiddleware, (req, res, next) => {
     if (err.code === 'RESUME_FILE_TYPE_UNSUPPORTED') {
       return sendError(res, publicError(
         'RESUME_FILE_TYPE_UNSUPPORTED',
-        err.message,
+        '仅支持 PDF、DOCX、TXT 格式',
         { status: 400 },
       ));
     }
 
-    console.error(`[简历上传 ${req.requestId}] Multer 错误`, err);
+    logInternalError(`[简历上传 ${req.requestId}] Multer 错误`, err);
     return sendError(res, err);
   });
 }, resumeController.upload);

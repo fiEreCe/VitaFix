@@ -74,7 +74,7 @@ class MatchAnalyzer {
 
     // 2. 如果 LLM 返回的等级与分数不符，以分数为准
     if (result.overallGrade !== computedGrade) {
-      console.log(`等级修正: "${result.overallGrade}" → "${computedGrade}"（分数 ${rawScore} → ${clampedScore}）`);
+      console.log(`按校验后的分数修正等级为 ${computedGrade}`);
     }
 
     // 3. 校验各维度分数
@@ -88,9 +88,9 @@ class MatchAnalyzer {
     // 4. 维度间一致性检查：如果有维度异常偏离平均分 >40，打日志（不修正，仅告警）
     if (dimensions.length > 0) {
       const avgScore = dimensions.reduce((s, d) => s + d.score, 0) / dimensions.length;
-      dimensions.forEach((d) => {
+      dimensions.forEach((d, index) => {
         if (Math.abs(d.score - avgScore) > 40) {
-          console.warn(`维度分数异常: ${d.name}(${d.score}) 偏离均值(${Math.round(avgScore)})超过40分`);
+          console.warn(`第 ${index + 1} 个维度的分数 ${d.score} 偏离均值 ${Math.round(avgScore)} 超过 40 分`);
         }
       });
     }

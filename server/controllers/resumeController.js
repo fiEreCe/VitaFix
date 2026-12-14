@@ -9,7 +9,7 @@ const {
   normalizeResumeText,
   splitLines,
 } = require('../services/resumeLayout');
-const { AppError, publicError, sendError } = require('../utils/appError');
+const { AppError, diagnosticCode, logInternalError, publicError, sendError } = require('../utils/appError');
 
 function ensureRequestId(req, res) {
   const requestId = req.requestId || `resume_${crypto.randomUUID()}`;
@@ -92,11 +92,11 @@ exports.create = async (req, res) => {
         diagnostics: createDiagnostics(stats),
       });
     } catch (error) {
-      stats.errorCode = error.code || error.name || 'RESUME_AI_UNAVAILABLE';
+      stats.errorCode = diagnosticCode(error, 'RESUME_AI_UNAVAILABLE');
       if (error.debugReason) stats.parseReason = error.debugReason;
       if (error.debugMeta) stats.parseMeta = error.debugMeta;
       finishStats(stats, startedAt);
-      console.error('简历解析失败:', error);
+      logInternalError('简历解析失败', error);
       if (error instanceof AppError) return sendError(res, error);
       return sendError(res, publicError(
         'RESUME_AI_UNAVAILABLE',
@@ -128,9 +128,9 @@ exports.create = async (req, res) => {
       requestId,
     });
   } catch (error) {
-    stats.errorCode = error.code || error.name || 'INTERNAL_ERROR';
+    stats.errorCode = diagnosticCode(error);
     finishStats(stats, startedAt);
-    console.error('简历解析失败:', error);
+    logInternalError('简历解析失败', error);
     sendError(res, error);
   }
 };
@@ -178,7 +178,7 @@ exports.upload = async (req, res) => {
       extracted = await fileParser.extractText(req.file.buffer, ext);
     } catch (error) {
       stats.extractMs = Date.now() - extractStartedAt;
-      stats.errorCode = error.code || error.name || 'RESUME_EXTRACT_FAILED';
+      stats.errorCode = diagnosticCode(error, 'RESUME_EXTRACT_FAILED');
       finishStats(stats, startedAt);
       return sendError(res, error);
     }
@@ -235,11 +235,11 @@ exports.upload = async (req, res) => {
       });
       console.log(`[简历上传 ${requestId}] AI 解析完成`);
     } catch (error) {
-      stats.errorCode = error.code || error.name || 'RESUME_AI_UNAVAILABLE';
+      stats.errorCode = diagnosticCode(error, 'RESUME_AI_UNAVAILABLE');
       if (error.debugReason) stats.parseReason = error.debugReason;
       if (error.debugMeta) stats.parseMeta = error.debugMeta;
       finishStats(stats, startedAt);
-      console.error(`[简历上传 ${requestId}] AI 解析失败`, error);
+      logInternalError(`[简历上传 ${requestId}] AI 解析失败`, error);
       if (error instanceof AppError) return sendError(res, error);
       return sendError(res, publicError(
         'RESUME_AI_UNAVAILABLE',
@@ -278,9 +278,9 @@ exports.upload = async (req, res) => {
     }
     res.status(201).json(response);
   } catch (error) {
-    stats.errorCode = error.code || error.name || 'INTERNAL_ERROR';
+    stats.errorCode = diagnosticCode(error);
     finishStats(stats, startedAt);
-    console.error(`[简历上传 ${requestId}] 失败`, error);
+    logInternalError(`[简历上传 ${requestId}] 失败`, error);
     sendError(res, error);
   }
 };

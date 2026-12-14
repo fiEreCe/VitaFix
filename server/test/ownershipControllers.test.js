@@ -94,6 +94,68 @@ test('Analysis status lookup filters by id and current owner', async (t) => {
   assert.equal(res.statusCode, 404);
 });
 
+test('legacy analysis errors are omitted from status and detail responses', async (t) => {
+  const record = { status: 'failed', errorMessage: 'PRIVATE_BACKEND_DETAIL' };
+  t.mock.method(Analysis, 'findOne', () => ({
+    populate() { return this; },
+    then(resolve) { resolve(record); },
+  }));
+  const req = { userId: 'u1', params: { id: 'analysis-1' } };
+
+  for (const handler of [analysisController.getStatus, analysisController.getById]) {
+    const res = response();
+    await handler(req, res);
+    assert.equal(res.body.status, 'failed');
+    assert.ok(res.body.errorMessage);
+    assert.doesNotMatch(JSON.stringify(res.body), /PRIVATE_BACKEND_DETAIL/);
+  }
+  assert.equal(record.errorMessage, 'PRIVATE_BACKEND_DETAIL');
+});
+
+test('history write failures return the public error shape', async (t) => {
+  t.mock.method(Analysis, 'findOneAndUpdate', async () => { throw new Error('PRIVATE_BACKEND_DETAIL'); });
+  const res = response();
+
+  await historyController.updateName({ userId: 'u1', params: { id: 'a1' }, body: { name: 'new' } }, res);
+  assert.equal(res.statusCode, 500);
+  assert.equal(res.body.error.code, 'INTERNAL_ERROR');
+  assert.doesNotMatch(JSON.stringify(res.body), /PRIVATE_BACKEND_DETAIL/);
+});
+
+test('legacy workbench failures are serialized without stored error details', async () => {
+  const storedError = { code: 'PRIVATE_BACKEND_DETAIL', message: 'PRIVATE_BACKEND_DETAIL' };
+  const usefulFinding = { type: 'evidence_gap', message: 'PUBLIC_GUIDANCE' };
+  const task = {
+    id: 'task-1',
+    operation: { status: 'failed', error: storedError },
+    candidate: {
+      generationError: storedError.message,
+      verification: { findings: [{ type: 'semantic_audit_unavailable', message: storedError.message }, usefulFinding] },
+    },
+    validationRecords: [{ remainingIssues: [{ type: 'semantic_evaluation_unavailable', message: storedError.message }] }],
+  };
+  task.retrieval = { round1: { batches: [{ id: 'batch-1', runtime: { usage: [storedError] } }] } };
+  const session = { analysisClaimToken: storedError.code, analysisError: storedError, tasks: [task] };
+  const controller = createAgentSessionController({
+    repository: { get: async () => session, getForSummary: async () => session },
+  });
+  const req = { userId: 'u1', params: { id: 'a1', taskId: task.id } };
+  const detail = response();
+  const taskDetail = response();
+  const summary = response();
+
+  await controller.get(req, detail);
+  await controller.taskDetail(req, taskDetail);
+  await controller.summary(req, summary);
+
+  assert.equal(detail.body.analysisError.code, 'ANALYSIS_FAILED');
+  assert.equal(taskDetail.body.operation.status, 'failed');
+  assert.equal(summary.statusCode, 200);
+  assert.match(JSON.stringify(summary.body), /PUBLIC_GUIDANCE/);
+  assert.doesNotMatch(JSON.stringify([detail.body, taskDetail.body, summary.body]), /PRIVATE_BACKEND_DETAIL/);
+  assert.equal(session.analysisError, storedError);
+});
+
 test('agent input loader queries JD, Resume, and Supplement by id plus userId', async (t) => {
   const originals = { jd: JD.findOne, resume: Resume.findOne, supplement: Supplement.findOne };
   const filters = [];
@@ -231,7 +293,8 @@ test('Analysis async failure owner-conditionally persists failure state', async 
   await background();
   assert.deepEqual(write.filter, { _id: res.body.id, userId: 'u2' });
   assert.equal(write.update.$set.status, 'failed');
-  assert.equal(write.update.$set.errorMessage, 'analysis failed');
+  assert.ok(write.update.$set.errorMessage);
+  assert.notEqual(write.update.$set.errorMessage, 'analysis failed');
 });
 
 test('Analysis detail and reevaluation use owner base queries and owner-conditional mutation', async (t) => {

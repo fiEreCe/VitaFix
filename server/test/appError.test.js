@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { AppError, toErrorResponse, publicError, sendError } = require('../utils/appError');
+const { AppError, logInternalError, toErrorResponse, publicError, sendError } = require('../utils/appError');
 
 test('formats a structured public error', () => {
   const error = new AppError('INPUT_NOT_FOUND', '输入不存在或无权访问', {
@@ -29,6 +29,21 @@ test('unknown errors do not expose internal details', () => {
   assert.equal(result.body.error.message, '服务暂时不可用，请稍后重试');
   assert.equal(result.body.error.retryable, true);
   assert.doesNotMatch(JSON.stringify(result), /password/);
+});
+
+test('an unknown uppercase error message is not returned as an application code', () => {
+  const result = toErrorResponse(new Error('PRIVATE_BACKEND_DETAIL'));
+  assert.equal(result.status, 500);
+  assert.equal(result.body.error.code, 'INTERNAL_ERROR');
+});
+
+test('internal logs include a diagnostic code without the raw error', (t) => {
+  const log = t.mock.method(console, 'error', () => {});
+  const failure = Object.assign(new Error('PRIVATE_BACKEND_DETAIL'), { code: 'ERR_NETWORK' });
+
+  logInternalError('provider failed', failure);
+
+  assert.deepEqual(log.mock.calls[0].arguments, ['provider failed', { code: 'ERR_NETWORK' }]);
 });
 
 test('non-public application errors do not expose internal details', () => {

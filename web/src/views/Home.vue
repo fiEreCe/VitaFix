@@ -79,8 +79,9 @@
       <StatusPanel
         v-if="error"
         kind="error"
-        title="历史记录加载失败"
+        :title="error.code === 'ACCESS_REQUIRED' ? '验证访问码后查看历史记录' : '历史记录加载失败'"
         :message="error.message || '请检查网络后重试。'"
+        :action-label="error.code === 'ACCESS_REQUIRED' ? '输入访问码' : '重试'"
         retryable
         @retry="load"
       />
@@ -158,27 +159,27 @@ const totalCount = ref(0)
 const loading = ref(true)
 const error = ref(null)
 
-async function load() {
+async function load(promptForAccess = true) {
   loading.value = true
   error.value = null
   try {
     const [analysisRes, agentRes] = await Promise.all([
-      historyApi.list({ page: 1, pageSize: 5 }),
-      agentSessionApi.list({ page: 1, pageSize: 5 }),
+      historyApi.list({ page: 1, pageSize: 5 }, { promptForAccess }),
+      agentSessionApi.list({ page: 1, pageSize: 5 }, { promptForAccess }),
     ])
     const analyses = (analysisRes.list || []).map((item) => ({ ...item, type: 'analysis' }))
     const agents = (agentRes.list || []).map((item) => ({ ...item, type: 'agent' }))
     list.value = [...analyses, ...agents].sort(sortByRecent).slice(0, 5)
     totalCount.value = (analysisRes.total ?? analyses.length) + (agentRes.total ?? agents.length)
   } catch (e) {
-    console.error('加载历史记录失败:', e)
+    if (e.code !== 'ACCESS_REQUIRED') console.error('加载历史记录失败:', e)
     error.value = e
   } finally {
     loading.value = false
   }
 }
 
-onMounted(load)
+onMounted(() => load(false))
 
 function startNewAnalysis() {
   router.push('/jd-input')

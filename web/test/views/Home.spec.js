@@ -113,8 +113,8 @@ describe('Home', () => {
     const wrapper = mount(Home)
     await flushPromises()
 
-    expect(list).toHaveBeenCalledWith({ page: 1, pageSize: 5 })
-    expect(agentList).toHaveBeenCalledWith({ page: 1, pageSize: 5 })
+    expect(list).toHaveBeenCalledWith({ page: 1, pageSize: 5 }, { promptForAccess: false })
+    expect(agentList).toHaveBeenCalledWith({ page: 1, pageSize: 5 }, { promptForAccess: false })
 
     const agentLink = wrapper.get('a.history-card[href="/agent/session-1"]')
     expect(agentLink.text()).toContain('优化会话')
